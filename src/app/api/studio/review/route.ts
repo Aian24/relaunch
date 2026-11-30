@@ -388,6 +388,12 @@ export async function DELETE(request: Request) {
   }
 
   try {
+    const queryId = (new URL(request.url).searchParams.get("id") || "").trim();
+    if (queryId) {
+      deleteAdJob(queryId);
+      return NextResponse.json({ ok: true, message: "Removed ad", deletedIds: [queryId] });
+    }
+
     let body: any = null;
     try {
       body = await request.json();

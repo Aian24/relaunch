@@ -674,15 +674,18 @@ export async function POST(request: Request) {
         if (fs.existsSync(candidate)) return candidate;
       }
 
-      // 5. Brand preset fallback for AI Recommendations / motion design
+      // 5. Empty prompt fallback for AI Recommendations / motion design preset
       if (
-        b.includes("ai") ||
-        b.includes("relaunch") ||
-        b.includes("search") ||
-        b.includes("recommend") ||
-        isAiRecAd
+        !p.trim() &&
+        (
+          b.includes("ai") ||
+          b.includes("relaunch") ||
+          b.includes("search") ||
+          b.includes("recommend") ||
+          isAiRecAd
+        )
       ) {
-        // If target is scene 2 or prompt mentioned lockscreen, use lockscreen, otherwise use roofer decision for Scene 3
+        // If target is scene 2, use lockscreen; otherwise use roofer decision for Scene 3
         const defaultCandidate = targetScene === 2
           ? path.resolve(process.cwd(), "public/images/ai-recommendations/ad-1-lockscreen-notification.png")
           : path.resolve(process.cwd(), "public/images/ai-recommendations/ad-3-roofer-decision.png");
@@ -692,8 +695,15 @@ export async function POST(request: Request) {
       return null;
     };
 
-    // If user did not upload custom images but needs AI video generation, auto-resolve English reference image
-    if (savedImageDiskPaths.length === 0 && (isAiRecAd || Boolean(visualPrompt?.trim()))) {
+    const hasUploadedUserImages = savedImageDiskPaths.length > 0;
+    const hasVisualPrompt = Boolean(visualPrompt && visualPrompt.trim().length > 0);
+    // Run Kling AI only when user uploaded image assets or a required Scene 2/Scene 3 slot actually needs AI generation
+    const needsScene2Ai = Boolean(!realProductVideoDisk || scene2AiGapFill);
+    const needsScene3Ai = Boolean(!realBrollVideoDisk || scene3AiGapFill || aiGapFillMode);
+    const needsAiVideoGeneration = Boolean(hasUploadedUserImages || needsScene2Ai || needsScene3Ai);
+
+    // If user did not upload custom images and Scene 2/3 actually needs AI generation, auto-resolve English reference image when prompt matches UI card presets (or is blank)
+    if (savedImageDiskPaths.length === 0 && needsAiVideoGeneration && (isAiRecAd || hasVisualPrompt)) {
       const autoRefImage = resolveSceneReferenceImage(visualPrompt, 3);
       if (autoRefImage && fs.existsSync(autoRefImage)) {
         savedImageDiskPaths.push(autoRefImage);
@@ -986,16 +996,7 @@ export async function POST(request: Request) {
       return remoteUrl;
     };
 
-    const hasVisualPrompt = Boolean(visualPrompt && visualPrompt.trim().length > 0);
-    // User requested Kling AI to generate its own video for Scene 3 based on AI Visual Direction & Motion Prompt
-    const needsAiVideoGeneration = Boolean(
-      hasVisualPrompt ||
-      hasActualImageInputs ||
-      scene2AiGapFill ||
-      scene3AiGapFill ||
-      aiGapFillMode ||
-      !realProductVideoDisk
-    );
+    const wantsNoText = /\b(no\s+text|no\s+words|without\s+text|text-free)\b/i.test(visualPrompt || "");
 
     // Smart prompt formatter: clean hex codes & unicode glyphs, extract active scene direction
     const resolveKlingPrompt = (rawPrompt?: string, targetScene: number = 3): string => {
@@ -1019,6 +1020,10 @@ export async function POST(request: Request) {
         .replace(/quick pacing & voiceover sync tips[\s\S]*$/i, "")
         .trim();
 
+      const styleDirective = wantsNoText
+        ? "Pure cinematic visual scene with zero on-screen text, no captions, no words, no letters."
+        : "Clean vertical motion design. Strictly English language typography, Latin alphabet only, crisp legible English words. No alien symbols, no rumble language, no fake letters.";
+
       // If the prompt contains multi-scene breakdowns (e.g. "Scene 1", "Scene 2", "Scene 3", "Scene 4")
       if (/scene\s*[1-4]/i.test(text)) {
         // Extract base style header (text before Scene 1 or general style)
@@ -1033,15 +1038,13 @@ export async function POST(request: Request) {
 
         if (sceneMatch && sceneMatch[1].trim()) {
           const sceneBody = sceneMatch[1].trim();
-          const englishDirective = "Clean vertical motion design. Strictly English language typography, Latin alphabet only, crisp legible English words. No alien symbols, no rumble language, no fake letters.";
-          const combined = [englishDirective, baseStyle, sceneBody].filter(Boolean).join(". ");
+          const combined = [styleDirective, baseStyle, sceneBody].filter(Boolean).join(". ");
           return combined.length <= 1500 ? combined : combined.slice(0, 1500);
         }
       }
 
       // If no scene breakdown or single prompt
-      const englishDirective = "Strictly English language only. Clean legible English typography, Latin alphabet only, no alien symbols, no rumble language, no fake letters.";
-      const combined = `${englishDirective}. ${text}`;
+      const combined = `${styleDirective} ${text}`;
       return combined.slice(0, 1500);
     };
 
@@ -1122,8 +1125,11 @@ export async function POST(request: Request) {
           ];
 
           const textPromises = textJobConfigs.map(async (cfg, idx) => {
+            const textPrefix = wantsNoText
+              ? "Pure photorealistic commercial cinematography with zero on-screen text, no captions, no words, no letters."
+              : "Strictly English language only. Clean legible English typography, Latin alphabet only, no alien symbols, no unreadable glyphs.";
             const body = {
-              prompt: `Strictly English language only. Clean legible English typography, Latin alphabet only, no alien symbols, no unreadable glyphs. ${cfg.prompt}`,
+              prompt: `${textPrefix} ${cfg.prompt}`,
               negative_prompt: STRICT_ENGLISH_NEGATIVE_PROMPT,
               duration: "5",
               aspect_ratio: "9:16",
