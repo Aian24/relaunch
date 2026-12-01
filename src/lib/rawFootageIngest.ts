@@ -13,6 +13,41 @@ import {
   resolveStorageToLocalFile,
   uploadStudioObject,
 } from "@/lib/r2Storage";
+import { pushRedisQueueEvent } from "@/lib/studioRedis";
+
+const MAX_CONCURRENT_INGEST = 2;
+const activeQueue: Array<() => Promise<void>> = [];
+let runningCount = 0;
+
+function pumpIngestQueue() {
+  while (runningCount < MAX_CONCURRENT_INGEST && activeQueue.length > 0) {
+    const task = activeQueue.shift();
+    if (!task) break;
+    runningCount++;
+    void task().finally(() => {
+      runningCount = Math.max(0, runningCount - 1);
+      pumpIngestQueue();
+    });
+  }
+}
+
+/**
+ * Enqueue a raw footage ingest job with bounded concurrency (max 2 concurrent FFmpeg runs)
+ * and push lightweight job telemetry to Redis when available.
+ */
+export function enqueueRawFootageIngest(
+  rawId: string,
+  clientSlug: string,
+  localInputPath?: string
+): void {
+  void pushRedisQueueEvent("studio:ingest:events", {
+    rawId,
+    clientSlug,
+    queuedAt: new Date().toISOString(),
+  });
+  activeQueue.push(() => processRawFootageIngest(rawId, clientSlug, localInputPath));
+  pumpIngestQueue();
+}
 
 /**
  * Processes a newly uploaded raw video file:
@@ -89,6 +124,14 @@ export async function processRawFootageIngest(
     try {
       if (fs.existsSync(tempWorkDir)) {
         fs.rmSync(tempWorkDir, { recursive: true, force: true });
+      }
+      // If object was uploaded to R2, remove temporary local upload staging copy to protect VPS disk
+      if (
+        localInputPath &&
+        fs.existsSync(localInputPath) &&
+        (record.storageUrl.startsWith("s3://") || record.storageUrl.startsWith("http"))
+      ) {
+        fs.unlinkSync(localInputPath);
       }
     } catch {}
   }

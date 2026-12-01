@@ -25,7 +25,7 @@ export async function POST(request: Request) {
 
     if (!cuts || cuts.length === 0) {
       // If cuts are not directly supplied, try to read from job store
-      const job = jobId ? getAdJobById(jobId) : null;
+      const job = jobId ? await getAdJobById(jobId) : null;
       const defaultCuts = [
         {
           sceneId: 1,
@@ -123,7 +123,7 @@ export async function GET(request: Request) {
   const jobId = searchParams.get("jobId") || `export-${Date.now()}`;
   const brand = searchParams.get("brand") || "ReLaunch Studio";
 
-  const job = getAdJobById(jobId);
+  const job = await getAdJobById(jobId);
   const defaultCuts = [
     {
       sceneId: 1,

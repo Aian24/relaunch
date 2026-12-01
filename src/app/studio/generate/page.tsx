@@ -1111,6 +1111,7 @@ export default function StudioVideoGenerator() {
   const [showCaptions, setShowCaptions] = useState(true);
   const [mobileTab, setMobileTab] = useState<"controls" | "preview">("controls");
   const [generationMode, setGenerationMode] = useState<"single" | "batch">("single");
+  const [batchCount, setBatchCount] = useState<3 | 5>(5);
   const [batchJobsCreated, setBatchJobsCreated] = useState<any[] | null>(null);
   const [generationError, setGenerationError] = useState<{
     title: string;
@@ -2131,6 +2132,7 @@ export default function StudioVideoGenerator() {
           visualPrompt: visualPrompt.trim() ? visualPrompt.trim() : undefined,
           aiModel: videoModel === "grok" ? "grok-1.5" : videoModel === "seedance" ? "seedance-fast" : "kling-1080p",
           isBatch: asBatch,
+          batchCount: asBatch ? batchCount : 1,
 
           // Quality-First Creative Studio Parameters (Sprint 2)
           musicTrackId: selectedMusicTrackId,
@@ -4449,18 +4451,35 @@ export default function StudioVideoGenerator() {
                   }`}
               >
                 <Sparkles className="w-3.5 h-3.5 text-[#7F48ED]" />
-                <span>Single Ad Master</span>
+                <span>1 Ad</span>
               </button>
               <button
                 type="button"
-                onClick={() => setGenerationMode("batch")}
-                className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${generationMode === "batch"
+                onClick={() => {
+                  setGenerationMode("batch");
+                  setBatchCount(3);
+                }}
+                className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${generationMode === "batch" && batchCount === 3
                     ? "bg-[#7F48ED] text-white shadow-sm"
                     : "text-zinc-600 hover:text-zinc-900"
                   }`}
               >
                 <Layers className="w-3.5 h-3.5" />
-                <span>5-Angle Batch</span>
+                <span>3 Angles</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setGenerationMode("batch");
+                  setBatchCount(5);
+                }}
+                className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${generationMode === "batch" && batchCount === 5
+                    ? "bg-[#7F48ED] text-white shadow-sm"
+                    : "text-zinc-600 hover:text-zinc-900"
+                  }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>5 Angles</span>
               </button>
             </div>
 
@@ -4473,11 +4492,11 @@ export default function StudioVideoGenerator() {
                     High-Volume Campaign Engine
                   </span>
                   <span className="text-[10px] font-mono font-bold bg-[#7F48ED] text-white px-2 py-0.5 rounded-full">
-                    15 Deliverables
+                    {batchCount * 3} Deliverables
                   </span>
                 </div>
                 <p className="text-[11px] text-zinc-600">
-                  Generates 5 distinct creative angles from this brief across all 3 ratios (9:16, 1:1, 4:5):
+                  Generates {batchCount} distinct creative angles from this brief across all 3 ratios (9:16, 1:1, 4:5):
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] font-semibold text-zinc-800">
                   <div className="flex items-center gap-1 text-purple-900">
@@ -4489,12 +4508,16 @@ export default function StudioVideoGenerator() {
                   <div className="flex items-center gap-1 text-purple-900">
                     <span className="text-[#7F48ED] font-mono font-bold">3.</span> 3 Reasons Why
                   </div>
-                  <div className="flex items-center gap-1 text-purple-900">
-                    <span className="text-[#7F48ED] font-mono font-bold">4.</span> Us vs. Them
-                  </div>
-                  <div className="flex items-center gap-1 text-purple-900 col-span-1 sm:col-span-2">
-                    <span className="text-[#7F48ED] font-mono font-bold">5.</span> Secret Life Hack
-                  </div>
+                  {batchCount === 5 && (
+                    <>
+                      <div className="flex items-center gap-1 text-purple-900">
+                        <span className="text-[#7F48ED] font-mono font-bold">4.</span> Us vs. Them
+                      </div>
+                      <div className="flex items-center gap-1 text-purple-900 col-span-1 sm:col-span-2">
+                        <span className="text-[#7F48ED] font-mono font-bold">5.</span> Secret Life Hack
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             )}
@@ -4508,10 +4531,10 @@ export default function StudioVideoGenerator() {
               <RefreshCw className={`w-4 h-4 ${isGenerating ? "animate-spin" : ""}`} />
               {isGenerating
                 ? generationMode === "batch"
-                  ? "Rendering 5-Angle Campaign Batch..."
+                  ? `Rendering ${batchCount}-Angle Campaign Batch...`
                   : "Rendering AI Commercial..."
                 : generationMode === "batch"
-                  ? "Generate 5-Angle Creative Batch (15 Assets)"
+                  ? `Generate ${batchCount}-Angle Creative Batch (${batchCount * 3} Assets)`
                   : "Generate AI Video Ad"}
             </button>
 

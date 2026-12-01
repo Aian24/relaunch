@@ -2066,14 +2066,15 @@ export async function POST(request: Request) {
       updatedAt: new Date().toISOString(),
     };
 
-    saveAdJob(newAdJob);
+    await saveAdJob(newAdJob);
     await Promise.all([
       recordClientCreatorUsage(clientRecord.id, actor),
       touchClientActivity(clientRecord.id),
     ]);
 
-    // If batch generation requested, spawn 5 distinct angle variants to power high volume
+    // If batch generation requested, spawn 3 or 5 distinct angle variants to power high volume
     const isBatch = Boolean(body.isBatch);
+    const requestedBatchCount = Number(body.batchCount) === 3 ? 3 : 5;
     const batchJobs: AdJob[] = [];
 
     if (isBatch) {
@@ -2108,9 +2109,10 @@ export async function POST(request: Request) {
           hook: `The insider shortcut about ${brandName} you need to know.`,
           script: `Here is the hack that saved us so much time: ${brandName}. While others stick with outdated methods, this delivers immediately. Claim ${ctaText} before it ends.`,
         },
-      ];
+      ].slice(0, requestedBatchCount);
 
-      BATCH_ANGLES.forEach((ba, index) => {
+      for (let index = 0; index < BATCH_ANGLES.length; index++) {
+        const ba = BATCH_ANGLES[index];
         const batchJobId = `${jobId}-v${index + 1}`;
         const bJob: AdJob = {
           ...newAdJob,
@@ -2132,9 +2134,9 @@ export async function POST(request: Request) {
           createdAt: new Date(Date.now() + (index + 1) * 1000).toISOString(),
           updatedAt: new Date(Date.now() + (index + 1) * 1000).toISOString(),
         };
-        saveAdJob(bJob);
+        await saveAdJob(bJob);
         batchJobs.push(bJob);
-      });
+      }
       console.log(`[Studio Engine] ✓ Registered 5-angle creative batch (${batchJobs.length} jobs, 15 aspect deliverables total)`);
     }
 

@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Job ID required" }, { status: 400 });
   }
 
-  const job = getAdJobById(jobId);
+  const job = await getAdJobById(jobId);
   const filesToZip: ZipFileInput[] = [];
   const safeBrand = (job?.brandName || "relaunch").toLowerCase().replace(/[^a-z0-9]/g, "-");
 

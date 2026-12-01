@@ -15,6 +15,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { ClientClip, ClientRawFootage, SceneRole } from "@/types/client";
+import { toPlayableMediaUrl } from "@/lib/mediaUrl";
 
 export const SCENE_ROLE_OPTIONS: Array<{ value: SceneRole; label: string; hint: string }> = [
   { value: "product", label: "Product Demo", hint: "Default for Scene 2" },
@@ -44,7 +45,7 @@ export default function ClientFootageTrimmer({
   onClose,
 }: ClientFootageTrimmerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const videoSrc = rawFootage.playableUrl || rawFootage.storageUrl;
+  const videoSrc = toPlayableMediaUrl(rawFootage.playableUrl || rawFootage.storageUrl);
 
   const [duration, setDuration] = useState<number>(Math.max(rawFootage.duration || 10, 1));
   const [inPoint, setInPoint] = useState<number>(editingClip?.inPoint ?? 0.0);
@@ -112,7 +113,7 @@ export default function ClientFootageTrimmer({
       v.currentTime = inPoint;
       setCurrentTime(inPoint);
       if (!v.paused) {
-        v.play().catch(() => {});
+        v.play().catch(() => { });
       }
     }
   };
@@ -134,7 +135,7 @@ export default function ClientFootageTrimmer({
       .catch(() => {
         v.muted = true;
         setIsMuted(true);
-        v.play().then(() => setIsPlaying(true)).catch(() => {});
+        v.play().then(() => setIsPlaying(true)).catch(() => { });
       });
   };
 
@@ -315,11 +316,10 @@ export default function ClientFootageTrimmer({
                     e.stopPropagation();
                     setIsLooping(!isLooping);
                   }}
-                  className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold border backdrop-blur-md flex items-center gap-1 cursor-pointer ${
-                    isLooping
+                  className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold border backdrop-blur-md flex items-center gap-1 cursor-pointer ${isLooping
                       ? "bg-[#7F48ED]/90 border-purple-400 text-white"
                       : "bg-black/60 border-white/20 text-zinc-300"
-                  }`}
+                    }`}
                 >
                   <Repeat className="w-3 h-3" />
                   <span>{isLooping ? "Loop In-Out" : "Full Raw"}</span>
@@ -344,9 +344,8 @@ export default function ClientFootageTrimmer({
 
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
               <div
-                className={`w-14 h-14 rounded-full bg-black/60 border border-white/30 text-white flex items-center justify-center transition ${
-                  isPlaying ? "opacity-0 group-hover:opacity-100" : "opacity-100"
-                }`}
+                className={`w-14 h-14 rounded-full bg-black/60 border border-white/30 text-white flex items-center justify-center transition ${isPlaying ? "opacity-0 group-hover:opacity-100" : "opacity-100"
+                  }`}
               >
                 {isPlaying ? <Pause className="w-6 h-6 fill-white" /> : <Play className="w-6 h-6 fill-white ml-0.5" />}
               </div>
@@ -373,7 +372,7 @@ export default function ClientFootageTrimmer({
           >
             {rawFootage.spriteUrl ? (
               <img
-                src={rawFootage.spriteUrl}
+                src={toPlayableMediaUrl(rawFootage.spriteUrl)}
                 alt="Video scrub strip"
                 className="w-full h-full object-cover opacity-80"
               />
@@ -497,11 +496,10 @@ export default function ClientFootageTrimmer({
                     key={opt.value}
                     type="button"
                     onClick={() => setSceneRole(opt.value)}
-                    className={`p-2 rounded-xl border text-left transition cursor-pointer ${
-                      sceneRole === opt.value
+                    className={`p-2 rounded-xl border text-left transition cursor-pointer ${sceneRole === opt.value
                         ? "bg-purple-50 border-[#7F48ED] text-zinc-900"
                         : "bg-white border-zinc-200 text-zinc-600 hover:border-zinc-300"
-                    }`}
+                      }`}
                   >
                     <div className="font-bold text-[11px]">{opt.label}</div>
                     <div className="text-[9px] text-zinc-400">{opt.hint}</div>
@@ -547,8 +545,8 @@ export default function ClientFootageTrimmer({
                   {isSaving
                     ? "Saving Virtual Clip..."
                     : editingClip
-                    ? "Update Clip"
-                    : "Save Clip & Keep Trimming"}
+                      ? "Update Clip"
+                      : "Save Clip & Keep Trimming"}
                 </span>
               </button>
               <button

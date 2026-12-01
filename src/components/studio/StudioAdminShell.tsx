@@ -4,7 +4,8 @@ import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Menu, X } from "lucide-react";
+import { Menu, PlayCircle, X } from "lucide-react";
+import StudioTutorialModal from "@/components/studio/StudioTutorialModal";
 
 interface PortalUser {
   email: string;
@@ -29,6 +30,7 @@ export default function StudioAdminShell({ children }: { children: React.ReactNo
   const [pendingCount, setPendingCount] = useState<number>(0);
   const [approvedCount, setApprovedCount] = useState<number>(0);
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
 
   const isPublicOrLogin =
     pathname === "/studio" ||
@@ -182,8 +184,18 @@ export default function StudioAdminShell({ children }: { children: React.ReactNo
           })}
         </div>
 
-        {/* Right: Public Link, User Pill & Sign Out */}
+        {/* Right: Tutorial, Public Link, User Pill & Sign Out */}
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setTutorialOpen(true)}
+            className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg bg-[#7F48ED] hover:bg-[#6D38D9] text-white text-[11px] font-bold leading-none transition cursor-pointer whitespace-nowrap"
+            title="Watch Studio Walkthrough Video"
+          >
+            <PlayCircle className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Walkthrough</span>
+          </button>
+
           <Link
             href="/studio"
             className="hidden md:inline-flex items-center h-8 px-3 rounded-lg bg-[#141D30] hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white text-[11px] font-bold leading-none transition whitespace-nowrap"
@@ -247,6 +259,7 @@ export default function StudioAdminShell({ children }: { children: React.ReactNo
 
       {/* Full-Width Active Studio Workstation */}
       <div className="flex-1 min-w-0 flex flex-col">{children}</div>
+      <StudioTutorialModal open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
     </div>
   );
 }

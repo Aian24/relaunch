@@ -4,7 +4,11 @@ import path from "path";
 import { getAllAdJobs, getAdJobById, saveAdJob, clearAllAdJobs, deleteAdJobs, deleteAdJob, type AdJob } from "@/lib/adJob";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { syncDeliverablesToGoogleDrive, GOOGLE_DRIVE_FOLDER_ID, getGoogleDriveFolderUrl } from "@/lib/googleDrive";
-import { requireStudioAdmin, verifyClientShareToken } from "@/lib/studioAuth";
+import {
+  requireStudioAdmin,
+  verifyClientPortalToken,
+  verifyClientShareToken,
+} from "@/lib/studioAuth";
 import {
   getClientById,
   isShareTokenRevoked,
@@ -26,15 +30,22 @@ export async function GET(request: Request) {
   const auth = await requireStudioAdmin(request);
 
   let sharedVariantOnly: string | null = null;
+  let sharedClientOnly: string | null = null;
   if (!auth.ok) {
     const reqVariantId = url.searchParams.get("variantId") || request.headers.get("x-studio-variant-id");
+    const reqClientId = url.searchParams.get("clientId") || request.headers.get("x-studio-client-id");
     const shareToken = url.searchParams.get("shareToken") || request.headers.get("x-studio-share-token");
-    const validShare = await verifyClientShareToken(reqVariantId, shareToken);
-    const revoked = reqVariantId && shareToken ? await isShareTokenRevoked(reqVariantId, shareToken) : false;
-    if (!validShare || !reqVariantId || revoked) {
+
+    const validSingle = reqVariantId && shareToken ? await verifyClientShareToken(reqVariantId, shareToken) : false;
+    const validPortal = reqClientId && shareToken ? await verifyClientPortalToken(reqClientId, shareToken) : false;
+    const targetId = validSingle ? reqVariantId! : validPortal ? reqClientId! : "";
+    const revoked = targetId && shareToken ? await isShareTokenRevoked(targetId, shareToken) : false;
+
+    if ((!validSingle && !validPortal) || !targetId || revoked) {
       return auth.response;
     }
-    sharedVariantOnly = reqVariantId;
+    if (validSingle) sharedVariantOnly = reqVariantId;
+    if (validPortal) sharedClientOnly = reqClientId;
   }
 
   const clientIp = getClientIp(request);
@@ -53,7 +64,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const jobs = getAllAdJobs();
+  const jobs = await getAllAdJobs();
 
   // Transform ad jobs into the view model expected by the review portal
   const allVariants = jobs.map((job) => ({
@@ -123,6 +134,25 @@ export async function GET(request: Request) {
     });
   }
 
+  if (sharedClientOnly) {
+    const clientMatches = allVariants.filter(
+      (v) => v.clientId === sharedClientOnly && v.status !== "rejected"
+    );
+    return NextResponse.json({
+      ok: true,
+      scope: "client_portal",
+      count: clientMatches.length,
+      totalCount: clientMatches.length,
+      needsReviewCount: clientMatches.filter((v) => v.status === "needs_review").length,
+      recutCount: clientMatches.filter((v) => v.status === "recut").length,
+      approvedCount: clientMatches.filter((v) => v.status === "approved").length,
+      realApprovedCount: clientMatches.filter((v) => v.status === "approved" && !v.isSample).length,
+      rejectedCount: 0,
+      pendingCount: clientMatches.filter((v) => v.status === "needs_review" || v.status === "recut").length,
+      variants: clientMatches,
+    });
+  }
+
   let filtered = baseVariants;
   if (clientIdFilter && clientIdFilter !== "all") {
     filtered = filtered.filter((v) => v.clientId === clientIdFilter);
@@ -153,7 +183,6 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const auth = await requireStudioAdmin(request);
-  if (!auth.ok) return auth.response;
 
   const clientIp = getClientIp(request);
   const rateCheck = checkRateLimit(`studio_review_post_${clientIp}`, 20, 60 * 1000);
@@ -182,9 +211,25 @@ export async function POST(request: Request) {
       );
     }
 
-    const job = getAdJobById(variantId);
+    const job = await getAdJobById(variantId);
     if (!job) {
       return NextResponse.json({ error: `Ad Job ${variantId} not found` }, { status: 404 });
+    }
+
+    if (!auth.ok) {
+      const shareToken =
+        body.shareToken ||
+        new URL(request.url).searchParams.get("shareToken") ||
+        request.headers.get("x-studio-share-token");
+      const validSingle = await verifyClientShareToken(variantId, shareToken);
+      const validPortal = job.clientId ? await verifyClientPortalToken(job.clientId, shareToken) : false;
+      const revoked = shareToken
+        ? await isShareTokenRevoked(validPortal && job.clientId ? job.clientId : variantId, shareToken)
+        : false;
+      const dec = String(decision || "").toLowerCase();
+      if ((!validSingle && !validPortal) || revoked || !["approve", "recut"].includes(dec)) {
+        return auth.response;
+      }
     }
 
     const safeReviewerName = reviewerName ? String(reviewerName).trim().slice(0, 100) : "Robert Clark (Creative Director)";
@@ -205,7 +250,7 @@ export async function POST(request: Request) {
           refinedBy: safeReviewerName,
           updatedAt: new Date().toISOString(),
         };
-        saveAdJob(job);
+        await saveAdJob(job);
       }
       return NextResponse.json({
         ok: true,
@@ -359,7 +404,7 @@ export async function POST(request: Request) {
       console.log(`[QA Gate] ⚡ Job ${job.id} RECUT requested. Notes: ${safeNotes}`);
     }
 
-    saveAdJob(job);
+    await saveAdJob(job);
 
     return NextResponse.json({
       ok: true,
@@ -390,7 +435,7 @@ export async function DELETE(request: Request) {
   try {
     const queryId = (new URL(request.url).searchParams.get("id") || "").trim();
     if (queryId) {
-      deleteAdJob(queryId);
+      await deleteAdJob(queryId);
       return NextResponse.json({ ok: true, message: "Removed ad", deletedIds: [queryId] });
     }
 
@@ -402,13 +447,13 @@ export async function DELETE(request: Request) {
     }
 
     if (body && Array.isArray(body.ids) && body.ids.length > 0) {
-      deleteAdJobs(body.ids);
+      await deleteAdJobs(body.ids);
       return NextResponse.json({ ok: true, message: `Removed ${body.ids.length} ad(s)`, deletedIds: body.ids });
     } else if (body && typeof body.id === "string" && body.id.trim()) {
-      deleteAdJob(body.id.trim());
+      await deleteAdJob(body.id.trim());
       return NextResponse.json({ ok: true, message: "Removed ad", deletedIds: [body.id.trim()] });
     } else {
-      clearAllAdJobs();
+      await clearAllAdJobs();
       return NextResponse.json({ ok: true, message: "Review queue cleared" });
     }
   } catch (err: any) {

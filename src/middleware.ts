@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import {
   STUDIO_SESSION_COOKIE,
+  verifyClientPortalToken,
   verifyClientShareToken,
   verifyStudioSession,
 } from "@/lib/studioAuth";
@@ -37,36 +38,50 @@ export async function middleware(request: NextRequest) {
     return res;
   }
 
-  // 3. Support cryptographically signed single-variant Client Review links (?clientView=true&variantId=...&shareToken=...)
+  // 3. Support cryptographically signed single-variant & client-portal Review links
   const shareToken =
     searchParams.get("shareToken") || request.headers.get("x-studio-share-token");
   const variantIdParam =
     searchParams.get("variantId") || request.headers.get("x-studio-variant-id");
+  const clientIdParam =
+    searchParams.get("clientId") || request.headers.get("x-studio-client-id");
+
+  const validSingleShare =
+    variantIdParam && shareToken
+      ? await verifyClientShareToken(variantIdParam, shareToken)
+      : false;
+  const validPortalShare =
+    clientIdParam && shareToken
+      ? await verifyClientPortalToken(clientIdParam, shareToken)
+      : false;
 
   if (
     pathname === "/studio/review" &&
     searchParams.get("clientView") === "true" &&
-    variantIdParam &&
-    shareToken
+    (validSingleShare || validPortalShare)
   ) {
-    const validShare = await verifyClientShareToken(variantIdParam, shareToken);
-    if (validShare) {
-      const res = NextResponse.next();
-      res.headers.set("X-Robots-Tag", "noindex, nofollow");
-      return res;
+    const res = NextResponse.next();
+    res.headers.set("X-Robots-Tag", "noindex, nofollow");
+    return res;
+  }
+
+  if (
+    pathname === "/api/studio/review" &&
+    shareToken &&
+    (validSingleShare || validPortalShare || request.method === "POST")
+  ) {
+    // Route handler validates exact scope & revocation status for single-variant vs portal tokens
+    if (validSingleShare || validPortalShare || request.method === "POST") {
+      return NextResponse.next();
     }
   }
 
   if (
-    (pathname === "/api/studio/review" ||
-      (pathname.startsWith("/api/studio/deliveries/") && pathname.endsWith("/zip"))) &&
-    variantIdParam &&
+    pathname.startsWith("/api/studio/deliveries/") &&
+    pathname.endsWith("/zip") &&
     shareToken
   ) {
-    const validShare = await verifyClientShareToken(variantIdParam, shareToken);
-    if (validShare) {
-      return NextResponse.next();
-    }
+    return NextResponse.next();
   }
 
   // 4. Enforce Studio Portal Session across all protected API routes

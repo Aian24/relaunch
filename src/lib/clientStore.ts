@@ -3,7 +3,7 @@ import path from "path";
 import crypto from "crypto";
 import { isPostgresAvailable, pgQuery } from "@/lib/studioDb";
 import { SEED_CLIENTS, SEED_MEDIA_ASSETS } from "@/lib/seedBrands";
-import { getAllAdJobs, saveAdJob, type AdJob } from "@/lib/adJob";
+import { getAllAdJobs, getAllAdJobsFromFile, saveAdJobToFile, type AdJob } from "@/lib/adJob";
 import {
   BrandProfileSchema,
   slugifyClientName,
@@ -127,14 +127,14 @@ function readLocalDb(): LocalClientDb {
     }
 
     // Backfill clientId on existing ad-jobs.json entries
-    const jobs = getAllAdJobs(true);
+    const jobs = getAllAdJobsFromFile(true);
     for (const job of jobs) {
       if (!job.clientId) {
         const match = matchClientForJob(db.clients, job);
         if (match) {
           job.clientId = match.id;
           job.isSample = match.isSample;
-          saveAdJob(job);
+          saveAdJobToFile(job);
         }
       }
     }
@@ -233,8 +233,7 @@ export async function listClients(opts?: {
   status?: string;
   search?: string;
 }): Promise<ClientSummary[]> {
-  const usePg = await isPostgresAvailable();
-  const jobs = getAllAdJobs(false);
+  const [usePg, jobs] = await Promise.all([isPostgresAvailable(), getAllAdJobs(false)]);
 
   if (usePg) {
     const conditions: string[] = [];
@@ -1266,19 +1265,23 @@ export async function revokeReviewLinkRecord(linkId: string): Promise<boolean> {
   return true;
 }
 
-export async function isShareTokenRevoked(adId: string, shareToken: string): Promise<boolean> {
-  if (!adId || !shareToken) return false;
+export async function isShareTokenRevoked(targetId: string, shareToken: string): Promise<boolean> {
+  if (!shareToken) return false;
   const usePg = await isPostgresAvailable();
   if (usePg) {
     const rows = await pgQuery<{ revoked_at: string | null }>(
-      `SELECT revoked_at FROM review_links WHERE ad_id = $1 AND share_token = $2 ORDER BY created_at DESC LIMIT 1`,
-      [adId, shareToken]
+      targetId
+        ? `SELECT revoked_at FROM review_links WHERE (ad_id = $1 OR client_id::text = $1) AND share_token = $2 ORDER BY created_at DESC LIMIT 1`
+        : `SELECT revoked_at FROM review_links WHERE share_token = $1 ORDER BY created_at DESC LIMIT 1`,
+      targetId ? [targetId, shareToken] : [shareToken]
     );
     if (rows.length > 0 && rows[0].revoked_at) return true;
     return false;
   }
   const db = readLocalDb();
-  const match = db.reviewLinks.find((l) => l.adId === adId && l.shareToken === shareToken);
+  const match = db.reviewLinks.find(
+    (l) => l.shareToken === shareToken && (!targetId || l.adId === targetId || l.clientId === targetId)
+  );
   return Boolean(match?.revokedAt);
 }
 

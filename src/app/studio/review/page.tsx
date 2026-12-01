@@ -185,7 +185,7 @@ export default function StudioReviewPortal() {
       if (data?.shareToken) {
         tokenQuery = `&shareToken=${encodeURIComponent(data.shareToken)}`;
       }
-    } catch {}
+    } catch { }
 
     const url = `${window.location.origin}/studio/review?variantId=${selectedVariant.id}&clientView=true${tokenQuery}`;
     if (navigator?.clipboard) {
@@ -358,11 +358,11 @@ export default function StudioReviewPortal() {
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
       if (videoContainerRef.current?.requestFullscreen) {
-        videoContainerRef.current.requestFullscreen().catch(() => {});
+        videoContainerRef.current.requestFullscreen().catch(() => { });
       }
     } else {
       if (document.exitFullscreen) {
-        document.exitFullscreen().catch(() => {});
+        document.exitFullscreen().catch(() => { });
       }
     }
   };
@@ -376,9 +376,12 @@ export default function StudioReviewPortal() {
     if (shareToken) setClientShareToken(shareToken);
     if (qClientId) setFilterClient(qClientId);
 
-    const apiUrl = targetId && shareToken
-      ? `/api/studio/review?variantId=${encodeURIComponent(targetId)}&shareToken=${encodeURIComponent(shareToken)}`
-      : "/api/studio/review";
+    const apiUrl =
+      targetId && shareToken
+        ? `/api/studio/review?variantId=${encodeURIComponent(targetId)}&shareToken=${encodeURIComponent(shareToken)}`
+        : qClientId && shareToken
+          ? `/api/studio/review?clientId=${encodeURIComponent(qClientId)}&shareToken=${encodeURIComponent(shareToken)}`
+          : "/api/studio/review";
 
     fetch(apiUrl)
       .then((res) => res.json())
@@ -410,7 +413,7 @@ export default function StudioReviewPortal() {
     // Purge any stale mock items from old sessions
     try {
       localStorage.removeItem("relaunch_studio_generated_variants");
-    } catch {}
+    } catch { }
     loadVariants();
   }, []);
 
@@ -437,7 +440,7 @@ export default function StudioReviewPortal() {
       videoRef.current.currentTime = 0;
       videoRef.current.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
     }
-    
+
   }, [selectedVariant?.id, aspectRatio]);
 
   const togglePlay = () => {
@@ -445,7 +448,7 @@ export default function StudioReviewPortal() {
       videoRef.current?.pause();
       setIsPlaying(false);
     } else {
-      videoRef.current?.play().then(() => setIsPlaying(true)).catch(() => {});
+      videoRef.current?.play().then(() => setIsPlaying(true)).catch(() => { });
       setIsPlaying(true);
     }
   };
@@ -454,7 +457,7 @@ export default function StudioReviewPortal() {
     const nextMuted = !isMuted;
     setIsMuted(nextMuted);
     if (videoRef.current) videoRef.current.muted = nextMuted;
-    
+
   };
 
   const handleDecision = async (decision: "approve" | "reject" | "recut") => {
@@ -493,11 +496,11 @@ export default function StudioReviewPortal() {
         const updatedLocal = localSaved.map((item: any) =>
           item.id === selectedVariant.id
             ? {
-                ...item,
-                status: updatedStatus,
-                reviewNotes: decision === "recut" ? recutNotes : item.reviewNotes,
-                ...verifiedMeta,
-              }
+              ...item,
+              status: updatedStatus,
+              reviewNotes: decision === "recut" ? recutNotes : item.reviewNotes,
+              ...verifiedMeta,
+            }
             : item
         );
         localStorage.setItem("relaunch_studio_generated_variants", JSON.stringify(updatedLocal));
@@ -514,6 +517,7 @@ export default function StudioReviewPortal() {
           reviewerName: operatorName || "Robert Clark (QA Operator)",
           complianceChecks: checks,
           notes: decision === "recut" ? recutNotes : undefined,
+          shareToken: clientShareToken || undefined,
         }),
       });
 
@@ -590,6 +594,7 @@ export default function StudioReviewPortal() {
           variantId: selectedVariant.id,
           decision: "approve",
           reviewerName: `${selectedVariant.clientName} (Client Sign-Off)`,
+          shareToken: clientShareToken || undefined,
           complianceChecks: {
             creatorVerification: true,
             scriptClaims: true,
@@ -906,11 +911,10 @@ export default function StudioReviewPortal() {
               <button
                 disabled={isSubmitting || isApproving || !allChecksPassed}
                 onClick={() => handleDecision("approve")}
-                className={`w-full py-3 px-4 rounded-xl text-sm font-bold text-white shadow-sm flex items-center justify-center gap-2 transition-all ${
-                  allChecksPassed && !isSubmitting && !isApproving
+                className={`w-full py-3 px-4 rounded-xl text-sm font-bold text-white shadow-sm flex items-center justify-center gap-2 transition-all ${allChecksPassed && !isSubmitting && !isApproving
                     ? "bg-[#7F48ED] hover:bg-[#6C34DE] active:bg-[#5B25C7] cursor-pointer active:scale-[0.99]"
                     : "bg-zinc-200 text-zinc-400 border border-zinc-200 cursor-not-allowed"
-                }`}
+                  }`}
               >
                 {isApproving ? (
                   <>
@@ -1305,8 +1309,8 @@ export default function StudioReviewPortal() {
       aspectRatio === "9:16"
         ? selectedVariant.video9x16
         : aspectRatio === "1:1"
-        ? selectedVariant.video1x1
-        : selectedVariant.video4x5;
+          ? selectedVariant.video1x1
+          : selectedVariant.video4x5;
 
     return (
       <div className="flex-1 w-full p-3 sm:p-4 lg:p-5 space-y-4 sm:space-y-5 overflow-y-auto">
@@ -1360,6 +1364,43 @@ export default function StudioReviewPortal() {
           </div>
         </div>
 
+        {/* Multi-Ad Portal Switcher (shown when reviewing multiple ads in a client portal link) */}
+        {variants.length > 1 && (
+          <div className="bg-white rounded-2xl border border-zinc-200 p-3 shadow-xs flex items-center gap-2 overflow-x-auto">
+            <span className="text-[10px] font-black uppercase tracking-wider text-[#7F48ED] shrink-0 px-1.5">
+              Campaign Ads ({variants.length}):
+            </span>
+            {variants.map((v, i) => {
+              const isCurrent = selectedVariant.id === v.id;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => setSelectedVariant(v)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border transition cursor-pointer shrink-0 ${isCurrent
+                      ? "bg-[#7F48ED] text-white border-[#7F48ED] shadow-xs"
+                      : "bg-zinc-50 hover:bg-purple-50 text-zinc-700 border-zinc-200"
+                    }`}
+                >
+                  <span>#{i + 1} · {v.angle}</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[9px] uppercase ${isCurrent
+                        ? "bg-white/20 text-white"
+                        : v.status === "approved"
+                          ? "bg-emerald-100 text-emerald-700"
+                          : v.status === "recut"
+                            ? "bg-amber-100 text-amber-700"
+                            : "bg-orange-100 text-[#FF6700]"
+                      }`}
+                  >
+                    {v.status === "needs_review" ? "Pending" : v.status}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* Client Dual-Column Review Stage — Full Width 12-Column Grid */}
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 lg:gap-5 items-start">
           {/* Left Column: Video Viewport & Ratio Controls */}
@@ -1370,11 +1411,10 @@ export default function StudioReviewPortal() {
                 <button
                   key={r}
                   onClick={() => setAspectRatio(r)}
-                  className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                    aspectRatio === r
+                  className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${aspectRatio === r
                       ? "bg-white text-zinc-950 shadow-sm"
                       : "text-zinc-600 hover:text-zinc-950"
-                  }`}
+                    }`}
                 >
                   {r === "9:16" ? <Smartphone className="w-3.5 h-3.5 text-[#7F48ED]" /> : <Square className="w-3.5 h-3.5 text-[#FF6700]" />}
                   <span>{r === "9:16" ? "9:16 Reel" : r === "1:1" ? "1:1 Feed" : "4:5 Portrait"}</span>
@@ -1386,13 +1426,12 @@ export default function StudioReviewPortal() {
             <div
               ref={videoContainerRef}
               onClick={togglePlay}
-              className={`relative bg-[#090D16] rounded-2xl overflow-hidden border border-zinc-300 shadow-xl cursor-pointer flex items-center justify-center select-none group ${
-                aspectRatio === "9:16"
+              className={`relative bg-[#090D16] rounded-2xl overflow-hidden border border-zinc-300 shadow-xl cursor-pointer flex items-center justify-center select-none group ${aspectRatio === "9:16"
                   ? "h-[500px] sm:h-[560px] xl:h-[620px] aspect-[9/16] w-auto max-w-full"
                   : aspectRatio === "1:1"
-                  ? "h-[380px] sm:h-[460px] xl:h-[520px] aspect-square w-auto max-w-full"
-                  : "h-[440px] sm:h-[520px] xl:h-[580px] aspect-[4/5] w-auto max-w-full"
-              }`}
+                    ? "h-[380px] sm:h-[460px] xl:h-[520px] aspect-square w-auto max-w-full"
+                    : "h-[440px] sm:h-[520px] xl:h-[580px] aspect-[4/5] w-auto max-w-full"
+                }`}
             >
               <video
                 ref={videoRef}
@@ -1679,9 +1718,8 @@ export default function StudioReviewPortal() {
 
           <div className="flex items-center gap-1.5 px-2.5 py-1 bg-[#FF6700]/10 text-[#FF6700] rounded-xl text-xs font-bold border border-[#FF6700]/20 shrink-0 shadow-xs">
             <span
-              className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full shrink-0 ${
-                pendingCount > 0 ? "bg-[#FF6700] animate-pulse" : "bg-emerald-500"
-              }`}
+              className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full shrink-0 ${pendingCount > 0 ? "bg-[#FF6700] animate-pulse" : "bg-emerald-500"
+                }`}
             />
             <span className="hidden sm:inline">Review Queue</span>
             <span className="bg-[#FF6700] text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full">
@@ -1706,11 +1744,10 @@ export default function StudioReviewPortal() {
             <button
               type="button"
               onClick={() => setIsClientMode(!isClientMode)}
-              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all border cursor-pointer shrink-0 ${
-                isClientMode
+              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all border cursor-pointer shrink-0 ${isClientMode
                   ? "bg-[#7F48ED] text-white border-[#7F48ED]"
                   : "bg-zinc-100 hover:bg-zinc-200 text-zinc-700 border-zinc-200"
-              }`}
+                }`}
               title="Toggle between Client Review and Operator QA mode"
             >
               <Eye className="w-3.5 h-3.5" />
@@ -1726,714 +1763,694 @@ export default function StudioReviewPortal() {
         renderClientReviewPortal()
       ) : (
         <div className={`flex-1 w-full p-3 sm:p-4 lg:p-5 flex flex-col lg:flex-row gap-4 lg:gap-5 lg:overflow-hidden ${clientShareToken ? "lg:h-[calc(100vh-3.5rem)]" : "lg:h-[calc(100vh-7rem)]"}`}>
-        {/* Left Panel: Ad Queue (Clean White Cards) */}
-        <aside className="hidden lg:flex lg:w-[320px] xl:w-[360px] 2xl:w-[400px] shrink-0 bg-white rounded-2xl border border-zinc-200 p-4 flex-col h-full overflow-hidden shadow-sm">
-          <div className="flex flex-col gap-2.5 pb-2.5 border-b border-zinc-200 shrink-0">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-900">Ad Queue</h2>
-                <div className="flex items-center gap-1 mt-1">
-                  <button
-                    type="button"
-                    onClick={() => setQueueFilter("pending")}
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-md transition cursor-pointer ${
-                      queueFilter === "pending"
-                        ? "bg-[#FF6700] text-white"
-                        : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
-                    }`}
-                  >
-                    Pending ({pendingCount})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setQueueFilter("all")}
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-md transition cursor-pointer ${
-                      queueFilter === "all"
-                        ? "bg-[#7F48ED] text-white"
-                        : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
-                    }`}
-                  >
-                    All ({variants.length})
-                  </button>
-                  <Link
-                    href="/studio/deleted"
-                    className="text-[10px] font-bold px-2 py-0.5 rounded-md transition bg-zinc-100 hover:bg-red-50 text-zinc-600 hover:text-red-600 flex items-center gap-1"
-                    title="View deleted ads"
-                  >
-                    <Trash2 className="w-2.5 h-2.5" />
-                    <span>Trash</span>
-                  </Link>
-                </div>
-                {/* Client Filter + Grouping Controls */}
-                <div className="flex items-center gap-1.5 mt-2">
-                  <select
-                    value={filterClient}
-                    onChange={(e) => setFilterClient(e.target.value)}
-                    className="flex-1 bg-zinc-50 border border-zinc-200 rounded-lg px-2 py-1 text-[11px] font-semibold text-zinc-800 focus:outline-none focus:border-[#7F48ED]"
-                  >
-                    <option value="all">All Clients ({variants.length})</option>
-                    {uniqueReviewClients.map((c) => (
-                      <option key={c.key} value={c.key}>
-                        {c.name}{c.isSample ? " (Sample)" : ""}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => setGroupByClient(!groupByClient)}
-                    className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer shrink-0 ${
-                      groupByClient
-                        ? "bg-purple-50 text-[#7F48ED] border-purple-200"
-                        : "bg-zinc-50 text-zinc-600 border-zinc-200"
-                    }`}
-                    title="Group queue by client"
-                  >
-                    Group
-                  </button>
-                </div>
-              </div>
-              <div>
-                {selectedIds.length > 0 ? (
-                  <button
-                    type="button"
-                    onClick={handleDeleteSelected}
-                    className="flex items-center gap-1 text-[10px] font-bold text-white bg-red-600 hover:bg-red-700 px-2.5 py-1.5 rounded-lg transition cursor-pointer shadow-xs"
-                    title="Delete checked ads"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                    <span>Delete ({selectedIds.length})</span>
-                  </button>
-                ) : (
-                  variants.length > 0 && (
+          {/* Left Panel: Ad Queue (Clean White Cards) */}
+          <aside className="hidden lg:flex lg:w-[320px] xl:w-[360px] 2xl:w-[400px] shrink-0 bg-white rounded-2xl border border-zinc-200 p-4 flex-col h-full overflow-hidden shadow-sm">
+            <div className="flex flex-col gap-2.5 pb-2.5 border-b border-zinc-200 shrink-0">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-900">Ad Queue</h2>
+                  <div className="flex items-center gap-1 mt-1">
                     <button
                       type="button"
-                      onClick={() => setShowClearModal(true)}
-                      className="flex items-center gap-1 text-[10px] font-semibold text-zinc-500 hover:text-red-600 hover:bg-red-50 px-2 py-1 rounded-lg border border-zinc-200 hover:border-red-200 transition cursor-pointer"
-                      title="Clear all ads in queue"
+                      onClick={() => setQueueFilter("pending")}
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-md transition cursor-pointer ${queueFilter === "pending"
+                          ? "bg-[#FF6700] text-white"
+                          : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
+                        }`}
                     >
-                      <Trash2 className="w-3 h-3" />
-                      <span>Clear All</span>
+                      Pending ({pendingCount})
                     </button>
-                  )
-                )}
-              </div>
-            </div>
-
-            {/* Select All Checkbox Bar */}
-            {filteredVariants.length > 0 && (
-              <div className="flex items-center justify-between pt-1 border-t border-zinc-100 text-[11px] text-zinc-600">
-                <label className="flex items-center gap-1.5 cursor-pointer select-none font-semibold hover:text-zinc-900">
-                  <input
-                    type="checkbox"
-                    checked={selectedIds.length === filteredVariants.length && filteredVariants.length > 0}
-                    onChange={handleToggleSelectAll}
-                    className="w-3.5 h-3.5 rounded border-zinc-300 text-[#7F48ED] focus:ring-[#7F48ED] cursor-pointer"
-                  />
-                  <span>Select All ({filteredVariants.length})</span>
-                </label>
-                {selectedIds.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedIds([])}
-                    className="text-[10px] font-bold text-zinc-400 hover:text-zinc-700 cursor-pointer"
-                  >
-                    Deselect ({selectedIds.length})
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div className="flex-1 overflow-y-auto space-y-2.5 pt-3 pr-1 scrollbar-thin">
-            {filteredVariants.length === 0 ? (
-              <div className="flex flex-col items-center justify-center p-6 text-center text-zinc-500 h-64 border border-dashed border-zinc-200 rounded-xl my-4 bg-zinc-50/60">
-                <Sparkles className="w-8 h-8 text-[#FF6700] mb-2 opacity-80" />
-                <p className="text-xs font-bold text-zinc-800">Queue is Empty</p>
-                <p className="text-[11px] text-zinc-500 mt-1 max-w-[200px]">
-                  All sample videos cleared. Generate a new video ad to test the real engine!
-                </p>
-                <Link
-                  href="/studio/generate"
-                  className="mt-3 text-xs bg-[#FF6700] hover:bg-[#E55C00] text-white font-bold px-3.5 py-1.5 rounded-xl transition shadow-xs"
-                >
-                  + Generate Ad
-                </Link>
-              </div>
-            ) : null}
-            {sortedFilteredVariants.map((item, index) => {
-              const isSelected = selectedVariant?.id === item.id;
-              const isChecked = selectedIds.includes(item.id);
-              const isApproved = item.status === "approved";
-              const isRejected = item.status === "rejected";
-
-              return (
-                <div
-                  role="button"
-                  tabIndex={0}
-                  key={item.id}
-                  onClick={() => setSelectedVariant(item)}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setSelectedVariant(item); }}
-                  className={`w-full text-left p-3 rounded-xl border transition-all flex flex-col gap-2 cursor-pointer relative group ${
-                    isSelected
-                      ? "bg-purple-50/70 border-2 border-[#7F48ED] shadow-sm"
-                      : isChecked
-                      ? "bg-purple-50/30 border-purple-300"
-                      : "bg-white border-zinc-200 hover:bg-zinc-50 hover:border-zinc-300"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-2 truncate">
-                      {/* Checkbox for Multi-Select */}
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={(e) => handleToggleSelect(item.id, e)}
-                        onClick={(e) => e.stopPropagation()}
-                        className="w-4 h-4 rounded border-zinc-300 text-[#7F48ED] focus:ring-[#7F48ED] cursor-pointer shrink-0"
-                        title="Select ad"
-                      />
-                      <span className="w-5 h-5 rounded-md bg-[#7F48ED]/10 text-[#7F48ED] font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
-                        #{index + 1}
-                      </span>
-                      <span className="text-xs font-bold text-zinc-900 truncate">
-                        {item.clientName}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      {isApproved ? (
-                        <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1">
-                          <Check className="w-2.5 h-2.5 stroke-[3]" />
-                          Approved
-                        </span>
-                      ) : isRejected ? (
-                        <span className="bg-zinc-100 text-zinc-600 border border-zinc-200 text-[10px] font-bold px-1.5 py-0.5 rounded">
-                          Declined
-                        </span>
-                      ) : (
-                        <span className="bg-orange-50 text-[#FF6700] border border-orange-200 text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#FF6700]" />
-                          Review
-                        </span>
-                      )}
-
-                      {/* Single Item Delete Trash Button */}
-                      <button
-                        type="button"
-                        onClick={(e) => handleDeleteSingle(item.id, e)}
-                        className="w-6 h-6 rounded-md text-zinc-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition cursor-pointer opacity-60 group-hover:opacity-100"
-                        title="Delete this ad"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setQueueFilter("all")}
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-md transition cursor-pointer ${queueFilter === "all"
+                          ? "bg-[#7F48ED] text-white"
+                          : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
+                        }`}
+                    >
+                      All ({variants.length})
+                    </button>
+                    <Link
+                      href="/studio/deleted"
+                      className="text-[10px] font-bold px-2 py-0.5 rounded-md transition bg-zinc-100 hover:bg-red-50 text-zinc-600 hover:text-red-600 flex items-center gap-1"
+                      title="View deleted ads"
+                    >
+                      <Trash2 className="w-2.5 h-2.5" />
+                      <span>Trash</span>
+                    </Link>
                   </div>
-
-                  <p className="text-xs font-semibold text-zinc-900 line-clamp-2 leading-snug">
-                    &ldquo;{item.hookText}&rdquo;
-                  </p>
-
-                  <div className="flex items-center justify-between text-[11px] text-zinc-500 pt-1.5 border-t border-zinc-100">
-                    <span className="truncate max-w-[200px] font-medium">{item.angle}</span>
-                    <span className="text-[#7F48ED] text-[10px] font-bold shrink-0">Multi-Format</span>
+                  {/* Client Filter + Grouping Controls */}
+                  <div className="flex items-center gap-1.5 mt-2">
+                    <select
+                      value={filterClient}
+                      onChange={(e) => setFilterClient(e.target.value)}
+                      className="flex-1 bg-zinc-50 border border-zinc-200 rounded-lg px-2 py-1 text-[11px] font-semibold text-zinc-800 focus:outline-none focus:border-[#7F48ED]"
+                    >
+                      <option value="all">All Clients ({variants.length})</option>
+                      {uniqueReviewClients.map((c) => (
+                        <option key={c.key} value={c.key}>
+                          {c.name}{c.isSample ? " (Sample)" : ""}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => setGroupByClient(!groupByClient)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer shrink-0 ${groupByClient
+                          ? "bg-purple-50 text-[#7F48ED] border-purple-200"
+                          : "bg-zinc-50 text-zinc-600 border-zinc-200"
+                        }`}
+                      title="Group queue by client"
+                    >
+                      Group
+                    </button>
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        </aside>
-
-        {/* Center Panel: Stage Video Player (Clean Light Surface, Crisp Bezel) */}
-        <main className="flex-1 flex flex-col items-center justify-start bg-white rounded-2xl border border-zinc-200 p-3 sm:p-4 lg:p-5 lg:h-full min-w-0 shadow-sm overflow-y-auto">
-          {/* Sticky Video Section on Mobile (< 1024px), Static Stage on Desktop (>= 1024px) */}
-          <div className="w-full lg:flex-1 flex flex-col items-center lg:justify-between sticky lg:static top-14 sm:top-16 z-30 bg-white lg:bg-transparent -mx-3 -mt-3 sm:-mx-4 sm:-mt-4 lg:mx-0 lg:mt-0 p-3 lg:p-0 border-b border-zinc-200 lg:border-none shadow-sm lg:shadow-none shrink-0">
-            {/* Mobile Dropdown Toolbar (< 1024px) */}
-            <div className="lg:hidden w-full flex flex-col gap-2 mb-2 shrink-0">
-            {/* Row 1: Ad Navigation Dropdown + Prev/Next */}
-            <div className="flex items-center gap-1.5 w-full">
-              <button
-                onClick={goToPrev}
-                disabled={currentIndex <= 0}
-                className="p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-700 disabled:opacity-30 transition-all cursor-pointer shrink-0"
-                title="Previous ad"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-
-              <div className="relative flex-1 min-w-0">
-                <select
-                  value={selectedVariant?.id || ""}
-                  onChange={(e) => {
-                    const match = filteredVariants.find((v) => v.id === e.target.value);
-                    if (match) setSelectedVariant(match);
-                  }}
-                  className="w-full bg-zinc-50 text-zinc-900 border border-zinc-200 rounded-xl px-3 pr-8 py-2 text-xs font-bold truncate appearance-none focus:outline-none focus:border-[#7F48ED] cursor-pointer"
-                >
-                  {filteredVariants.map((item, index) => (
-                    <option key={item.id} value={item.id}>
-                      Ad #{index + 1}: {item.clientName} ({item.status === "approved" ? "Approved" : item.status === "recut" ? "Recut" : "Review"})
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="w-3.5 h-3.5 text-zinc-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <div>
+                  {selectedIds.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={handleDeleteSelected}
+                      className="flex items-center gap-1 text-[10px] font-bold text-white bg-red-600 hover:bg-red-700 px-2.5 py-1.5 rounded-lg transition cursor-pointer shadow-xs"
+                      title="Delete checked ads"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Delete ({selectedIds.length})</span>
+                    </button>
+                  ) : (
+                    variants.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowClearModal(true)}
+                        className="flex items-center gap-1 text-[10px] font-semibold text-zinc-500 hover:text-red-600 hover:bg-red-50 px-2 py-1 rounded-lg border border-zinc-200 hover:border-red-200 transition cursor-pointer"
+                        title="Clear all ads in queue"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Clear All</span>
+                      </button>
+                    )
+                  )}
+                </div>
               </div>
 
-              <button
-                onClick={goToNext}
-                disabled={currentIndex >= filteredVariants.length - 1}
-                className="p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-700 disabled:opacity-30 transition-all cursor-pointer shrink-0"
-                title="Next ad"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-
-              {selectedVariant && (
-                <button
-                  type="button"
-                  onClick={(e) => handleDeleteSingle(selectedVariant.id, e)}
-                  className="p-2 rounded-xl bg-zinc-100 hover:bg-red-50 hover:text-red-600 border border-zinc-200 text-zinc-500 transition-all cursor-pointer shrink-0"
-                  title="Delete this ad"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+              {/* Select All Checkbox Bar */}
+              {filteredVariants.length > 0 && (
+                <div className="flex items-center justify-between pt-1 border-t border-zinc-100 text-[11px] text-zinc-600">
+                  <label className="flex items-center gap-1.5 cursor-pointer select-none font-semibold hover:text-zinc-900">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.length === filteredVariants.length && filteredVariants.length > 0}
+                      onChange={handleToggleSelectAll}
+                      className="w-3.5 h-3.5 rounded border-zinc-300 text-[#7F48ED] focus:ring-[#7F48ED] cursor-pointer"
+                    />
+                    <span>Select All ({filteredVariants.length})</span>
+                  </label>
+                  {selectedIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedIds([])}
+                      className="text-[10px] font-bold text-zinc-400 hover:text-zinc-700 cursor-pointer"
+                    >
+                      Deselect ({selectedIds.length})
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 
-            {/* Row 2: Format & Fit Segmented Controls + Fullscreen */}
-            <div className="flex items-center justify-between gap-1.5 w-full">
-              {/* Ratio Pills */}
-              <div className="flex items-center bg-zinc-100 p-0.5 sm:p-1 rounded-xl border border-zinc-200 shrink-0">
-                {(["9:16", "1:1", "4:5"] as const).map((r) => (
-                  <button
-                    key={r}
-                    onClick={() => setAspectRatio(r)}
-                    className={`px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                      aspectRatio === r
-                        ? "bg-[#7F48ED] text-white shadow-xs"
-                        : "text-zinc-600 hover:text-zinc-900"
-                    }`}
+            <div className="flex-1 overflow-y-auto space-y-2.5 pt-3 pr-1 scrollbar-thin">
+              {filteredVariants.length === 0 ? (
+                <div className="flex flex-col items-center justify-center p-6 text-center text-zinc-500 h-64 border border-dashed border-zinc-200 rounded-xl my-4 bg-zinc-50/60">
+                  <Sparkles className="w-8 h-8 text-[#FF6700] mb-2 opacity-80" />
+                  <p className="text-xs font-bold text-zinc-800">Queue is Empty</p>
+                  <p className="text-[11px] text-zinc-500 mt-1 max-w-[200px]">
+                    All sample videos cleared. Generate a new video ad to test the real engine!
+                  </p>
+                  <Link
+                    href="/studio/generate"
+                    className="mt-3 text-xs bg-[#FF6700] hover:bg-[#E55C00] text-white font-bold px-3.5 py-1.5 rounded-xl transition shadow-xs"
                   >
-                    {r}
-                  </button>
-                ))}
-              </div>
+                    + Generate Ad
+                  </Link>
+                </div>
+              ) : null}
+              {sortedFilteredVariants.map((item, index) => {
+                const isSelected = selectedVariant?.id === item.id;
+                const isChecked = selectedIds.includes(item.id);
+                const isApproved = item.status === "approved";
+                const isRejected = item.status === "rejected";
 
-              {/* Fit Pills */}
-              <div className="flex items-center bg-zinc-100 p-0.5 sm:p-1 rounded-xl border border-zinc-200 shrink-0">
-                <button
-                  onClick={() => setVideoFit("cover")}
-                  className={`px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                    videoFit === "cover" ? "bg-white text-zinc-900 shadow-xs" : "text-zinc-500"
-                  }`}
-                >
-                  Fill
-                </button>
-                <button
-                  onClick={() => setVideoFit("contain")}
-                  className={`px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                    videoFit === "contain" ? "bg-white text-zinc-900 shadow-xs" : "text-zinc-500"
-                  }`}
-                >
-                  Fit
-                </button>
-              </div>
+                return (
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    key={item.id}
+                    onClick={() => setSelectedVariant(item)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setSelectedVariant(item); }}
+                    className={`w-full text-left p-3 rounded-xl border transition-all flex flex-col gap-2 cursor-pointer relative group ${isSelected
+                        ? "bg-purple-50/70 border-2 border-[#7F48ED] shadow-sm"
+                        : isChecked
+                          ? "bg-purple-50/30 border-purple-300"
+                          : "bg-white border-zinc-200 hover:bg-zinc-50 hover:border-zinc-300"
+                      }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-2 truncate">
+                        {/* Checkbox for Multi-Select */}
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={(e) => handleToggleSelect(item.id, e)}
+                          onClick={(e) => e.stopPropagation()}
+                          className="w-4 h-4 rounded border-zinc-300 text-[#7F48ED] focus:ring-[#7F48ED] cursor-pointer shrink-0"
+                          title="Select ad"
+                        />
+                        <span className="w-5 h-5 rounded-md bg-[#7F48ED]/10 text-[#7F48ED] font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
+                          #{index + 1}
+                        </span>
+                        <span className="text-xs font-bold text-zinc-900 truncate">
+                          {item.clientName}
+                        </span>
+                      </div>
 
-              {/* Fullscreen Button */}
-              <button
-                onClick={toggleFullscreen}
-                className="p-1.5 sm:p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 hover:text-zinc-900 border border-zinc-200 transition cursor-pointer shrink-0"
-                title="Fullscreen"
-              >
-                {isFullscreen ? <Minimize2 className="w-4 h-4 text-[#FF6700]" /> : <Maximize2 className="w-4 h-4" />}
-              </button>
-            </div>
-          </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {isApproved ? (
+                          <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1">
+                            <Check className="w-2.5 h-2.5 stroke-[3]" />
+                            Approved
+                          </span>
+                        ) : isRejected ? (
+                          <span className="bg-zinc-100 text-zinc-600 border border-zinc-200 text-[10px] font-bold px-1.5 py-0.5 rounded">
+                            Declined
+                          </span>
+                        ) : (
+                          <span className="bg-orange-50 text-[#FF6700] border border-orange-200 text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#FF6700]" />
+                            Review
+                          </span>
+                        )}
 
-          {/* Desktop Toolbar (≥ 1024px) — Studio Stepper + Ratio Tabs + Fit Toggle */}
-          <div className="hidden lg:flex w-full items-center justify-between gap-2 mb-2 shrink-0 flex-wrap">
-            {/* Stepper Navigation */}
-            <div className="flex items-center gap-1 shrink-0 whitespace-nowrap bg-zinc-100 p-1 rounded-xl border border-zinc-200">
-              <button
-                onClick={goToPrev}
-                disabled={currentIndex <= 0}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg hover:bg-white text-zinc-700 hover:text-zinc-950 disabled:opacity-30 disabled:hover:bg-transparent transition-all cursor-pointer text-xs font-bold"
-                title="Previous ad"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-                <span>Prev</span>
-              </button>
+                        {/* Single Item Delete Trash Button */}
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteSingle(item.id, e)}
+                          className="w-6 h-6 rounded-md text-zinc-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition cursor-pointer opacity-60 group-hover:opacity-100"
+                          title="Delete this ad"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
 
-              <span className="text-[11px] font-mono font-bold text-zinc-600 px-2 whitespace-nowrap">
-                Ad <span className="text-[#090D16]">{currentIndex + 1}</span> of{" "}
-                <span className="text-[#090D16]">{filteredVariants.length}</span>
-              </span>
+                    <p className="text-xs font-semibold text-zinc-900 line-clamp-2 leading-snug">
+                      &ldquo;{item.hookText}&rdquo;
+                    </p>
 
-              <button
-                onClick={goToNext}
-                disabled={currentIndex >= filteredVariants.length - 1}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg hover:bg-white text-zinc-700 hover:text-zinc-950 disabled:opacity-30 disabled:hover:bg-transparent transition-all cursor-pointer text-xs font-bold"
-                title="Next ad"
-              >
-                <span>Next</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {/* Right: Format Ratio Tabs + Fit Toggle + Fullscreen */}
-            <div className="flex items-center gap-2 shrink-0 flex-wrap">
-              {/* Ratio Tabs */}
-              <div className="flex items-center gap-1 bg-zinc-100 p-1 rounded-xl border border-zinc-200 shrink-0">
-                <button
-                  onClick={() => setAspectRatio("9:16")}
-                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    aspectRatio === "9:16"
-                      ? "bg-[#7F48ED] text-white shadow-xs"
-                      : "text-zinc-600 hover:text-zinc-950"
-                  }`}
-                  title="9:16 Vertical Reel (TikTok, Reels, Shorts)"
-                >
-                  <Smartphone className="w-3.5 h-3.5" />
-                  <span>9:16</span>
-                </button>
-
-                <button
-                  onClick={() => setAspectRatio("1:1")}
-                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    aspectRatio === "1:1"
-                      ? "bg-[#7F48ED] text-white shadow-xs"
-                      : "text-zinc-600 hover:text-zinc-950"
-                  }`}
-                  title="1:1 Square (Feed)"
-                >
-                  <Square className="w-3.5 h-3.5" />
-                  <span>1:1</span>
-                </button>
-
-                <button
-                  onClick={() => setAspectRatio("4:5")}
-                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    aspectRatio === "4:5"
-                      ? "bg-[#7F48ED] text-white shadow-xs"
-                      : "text-zinc-600 hover:text-zinc-950"
-                  }`}
-                  title="4:5 Portrait (Meta Feed)"
-                >
-                  <span className="text-xs font-mono font-bold">4:5</span>
-                </button>
-              </div>
-
-              {/* View Fit Toggle (Fill vs Fit) */}
-              <div className="flex items-center gap-1 bg-zinc-100 p-1 rounded-xl border border-zinc-200 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setVideoFit("cover")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    videoFit === "cover"
-                      ? "bg-[#7F48ED] text-white shadow-xs"
-                      : "text-zinc-600 hover:text-zinc-950"
-                  }`}
-                  title="Fill container (full-bleed crop)"
-                >
-                  Fill
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVideoFit("contain")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    videoFit === "contain"
-                      ? "bg-[#7F48ED] text-white shadow-xs"
-                      : "text-zinc-600 hover:text-zinc-950"
-                  }`}
-                  title="Fit entire video without cutting off"
-                >
-                  Fit
-                </button>
-              </div>
-
-              {/* Fullscreen Button */}
-              <button
-                onClick={toggleFullscreen}
-                className="p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 hover:text-zinc-950 border border-zinc-200 transition-colors cursor-pointer shrink-0"
-                title="Fullscreen View"
-              >
-                {isFullscreen ? <Minimize2 className="w-4 h-4 text-[#FF6700]" /> : <Maximize2 className="w-4 h-4" />}
-              </button>
-            </div>
-          </div>
-
-          {/* Active Video Player Viewport */}
-          <div className="relative w-full flex-1 min-h-0 flex items-center justify-center py-1">
-            {selectedVariant ? (
-              <div
-                ref={videoContainerRef}
-                onClick={togglePlay}
-                className={`relative bg-[#090D16] rounded-xl lg:rounded-2xl overflow-hidden border border-zinc-300 shadow-lg lg:shadow-xl transition-all duration-300 flex items-center justify-center cursor-pointer select-none group ${
-                  aspectRatio === "9:16"
-                    ? "h-[32vh] max-h-[290px] lg:h-full lg:max-h-[74vh] xl:max-h-[78vh] 2xl:max-h-[82vh] aspect-[9/16] w-auto"
-                    : aspectRatio === "1:1"
-                    ? "h-[28vh] max-h-[260px] lg:h-full lg:max-h-[68vh] xl:max-h-[72vh] 2xl:max-h-[76vh] aspect-square w-auto"
-                    : "h-[30vh] max-h-[280px] lg:h-full lg:max-h-[70vh] xl:max-h-[75vh] 2xl:max-h-[79vh] aspect-[4/5] w-auto"
-                }`}
-              >
-                {/* Safe Frame Guides in Square / Portrait when in Fit Mode */}
-                {aspectRatio !== "9:16" && videoFit === "contain" && (
-                  <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-                    <div className="h-full aspect-[9/16] border-x border-dashed border-white/20 bg-white/[0.02]" />
+                    <div className="flex items-center justify-between text-[11px] text-zinc-500 pt-1.5 border-t border-zinc-100">
+                      <span className="truncate max-w-[200px] font-medium">{item.angle}</span>
+                      <span className="text-[#7F48ED] text-[10px] font-bold shrink-0">Multi-Format</span>
+                    </div>
                   </div>
-                )}
+                );
+              })}
+            </div>
+          </aside>
 
-                <video
-                  ref={videoRef}
-                  src={
-                    aspectRatio === "9:16"
-                      ? selectedVariant.video9x16
-                      : aspectRatio === "1:1"
-                      ? selectedVariant.video1x1
-                      : selectedVariant.video4x5
-                  }
-                  loop
-                  autoPlay
-                  muted={isMuted}
-                  playsInline
-                  className={`w-full h-full relative z-10 transition-all duration-200 ${
-                    videoFit === "cover" ? "object-cover" : "object-contain"
-                  }`}
-                />
+          {/* Center Panel: Stage Video Player (Clean Light Surface, Crisp Bezel) */}
+          <main className="flex-1 flex flex-col items-center justify-start bg-white rounded-2xl border border-zinc-200 p-3 sm:p-4 lg:p-5 lg:h-full min-w-0 shadow-sm overflow-y-auto">
+            {/* Sticky Video Section on Mobile (< 1024px), Static Stage on Desktop (>= 1024px) */}
+            <div className="w-full lg:flex-1 flex flex-col items-center lg:justify-between sticky lg:static top-14 sm:top-16 z-30 bg-white lg:bg-transparent -mx-3 -mt-3 sm:-mx-4 sm:-mt-4 lg:mx-0 lg:mt-0 p-3 lg:p-0 border-b border-zinc-200 lg:border-none shadow-sm lg:shadow-none shrink-0">
+              {/* Mobile Dropdown Toolbar (< 1024px) */}
+              <div className="lg:hidden w-full flex flex-col gap-2 mb-2 shrink-0">
+                {/* Row 1: Ad Navigation Dropdown + Prev/Next */}
+                <div className="flex items-center gap-1.5 w-full">
+                  <button
+                    onClick={goToPrev}
+                    disabled={currentIndex <= 0}
+                    className="p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-700 disabled:opacity-30 transition-all cursor-pointer shrink-0"
+                    title="Previous ad"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
 
-                {/* Big Center Play Indicator (when paused) */}
-                {!isPlaying && (
-                  <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px] flex items-center justify-center transition-all z-20">
-                    <div className="w-16 h-16 rounded-full bg-[#7F48ED] text-white flex items-center justify-center shadow-xl shadow-[#7F48ED]/50 transform scale-100 hover:scale-105 transition-transform">
-                      <Play className="w-7 h-7 fill-white ml-0.5" />
+                  <div className="relative flex-1 min-w-0">
+                    <select
+                      value={selectedVariant?.id || ""}
+                      onChange={(e) => {
+                        const match = filteredVariants.find((v) => v.id === e.target.value);
+                        if (match) setSelectedVariant(match);
+                      }}
+                      className="w-full bg-zinc-50 text-zinc-900 border border-zinc-200 rounded-xl px-3 pr-8 py-2 text-xs font-bold truncate appearance-none focus:outline-none focus:border-[#7F48ED] cursor-pointer"
+                    >
+                      {filteredVariants.map((item, index) => (
+                        <option key={item.id} value={item.id}>
+                          Ad #{index + 1}: {item.clientName} ({item.status === "approved" ? "Approved" : item.status === "recut" ? "Recut" : "Review"})
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-zinc-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
+
+                  <button
+                    onClick={goToNext}
+                    disabled={currentIndex >= filteredVariants.length - 1}
+                    className="p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-700 disabled:opacity-30 transition-all cursor-pointer shrink-0"
+                    title="Next ad"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+
+                  {selectedVariant && (
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteSingle(selectedVariant.id, e)}
+                      className="p-2 rounded-xl bg-zinc-100 hover:bg-red-50 hover:text-red-600 border border-zinc-200 text-zinc-500 transition-all cursor-pointer shrink-0"
+                      title="Delete this ad"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Row 2: Format & Fit Segmented Controls + Fullscreen */}
+                <div className="flex items-center justify-between gap-1.5 w-full">
+                  {/* Ratio Pills */}
+                  <div className="flex items-center bg-zinc-100 p-0.5 sm:p-1 rounded-xl border border-zinc-200 shrink-0">
+                    {(["9:16", "1:1", "4:5"] as const).map((r) => (
+                      <button
+                        key={r}
+                        onClick={() => setAspectRatio(r)}
+                        className={`px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${aspectRatio === r
+                            ? "bg-[#7F48ED] text-white shadow-xs"
+                            : "text-zinc-600 hover:text-zinc-900"
+                          }`}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Fit Pills */}
+                  <div className="flex items-center bg-zinc-100 p-0.5 sm:p-1 rounded-xl border border-zinc-200 shrink-0">
+                    <button
+                      onClick={() => setVideoFit("cover")}
+                      className={`px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${videoFit === "cover" ? "bg-white text-zinc-900 shadow-xs" : "text-zinc-500"
+                        }`}
+                    >
+                      Fill
+                    </button>
+                    <button
+                      onClick={() => setVideoFit("contain")}
+                      className={`px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${videoFit === "contain" ? "bg-white text-zinc-900 shadow-xs" : "text-zinc-500"
+                        }`}
+                    >
+                      Fit
+                    </button>
+                  </div>
+
+                  {/* Fullscreen Button */}
+                  <button
+                    onClick={toggleFullscreen}
+                    className="p-1.5 sm:p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 hover:text-zinc-900 border border-zinc-200 transition cursor-pointer shrink-0"
+                    title="Fullscreen"
+                  >
+                    {isFullscreen ? <Minimize2 className="w-4 h-4 text-[#FF6700]" /> : <Maximize2 className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Desktop Toolbar (≥ 1024px) — Studio Stepper + Ratio Tabs + Fit Toggle */}
+              <div className="hidden lg:flex w-full items-center justify-between gap-2 mb-2 shrink-0 flex-wrap">
+                {/* Stepper Navigation */}
+                <div className="flex items-center gap-1 shrink-0 whitespace-nowrap bg-zinc-100 p-1 rounded-xl border border-zinc-200">
+                  <button
+                    onClick={goToPrev}
+                    disabled={currentIndex <= 0}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg hover:bg-white text-zinc-700 hover:text-zinc-950 disabled:opacity-30 disabled:hover:bg-transparent transition-all cursor-pointer text-xs font-bold"
+                    title="Previous ad"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span>Prev</span>
+                  </button>
+
+                  <span className="text-[11px] font-mono font-bold text-zinc-600 px-2 whitespace-nowrap">
+                    Ad <span className="text-[#090D16]">{currentIndex + 1}</span> of{" "}
+                    <span className="text-[#090D16]">{filteredVariants.length}</span>
+                  </span>
+
+                  <button
+                    onClick={goToNext}
+                    disabled={currentIndex >= filteredVariants.length - 1}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg hover:bg-white text-zinc-700 hover:text-zinc-950 disabled:opacity-30 disabled:hover:bg-transparent transition-all cursor-pointer text-xs font-bold"
+                    title="Next ad"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {/* Right: Format Ratio Tabs + Fit Toggle + Fullscreen */}
+                <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                  {/* Ratio Tabs */}
+                  <div className="flex items-center gap-1 bg-zinc-100 p-1 rounded-xl border border-zinc-200 shrink-0">
+                    <button
+                      onClick={() => setAspectRatio("9:16")}
+                      className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${aspectRatio === "9:16"
+                          ? "bg-[#7F48ED] text-white shadow-xs"
+                          : "text-zinc-600 hover:text-zinc-950"
+                        }`}
+                      title="9:16 Vertical Reel (TikTok, Reels, Shorts)"
+                    >
+                      <Smartphone className="w-3.5 h-3.5" />
+                      <span>9:16</span>
+                    </button>
+
+                    <button
+                      onClick={() => setAspectRatio("1:1")}
+                      className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${aspectRatio === "1:1"
+                          ? "bg-[#7F48ED] text-white shadow-xs"
+                          : "text-zinc-600 hover:text-zinc-950"
+                        }`}
+                      title="1:1 Square (Feed)"
+                    >
+                      <Square className="w-3.5 h-3.5" />
+                      <span>1:1</span>
+                    </button>
+
+                    <button
+                      onClick={() => setAspectRatio("4:5")}
+                      className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${aspectRatio === "4:5"
+                          ? "bg-[#7F48ED] text-white shadow-xs"
+                          : "text-zinc-600 hover:text-zinc-950"
+                        }`}
+                      title="4:5 Portrait (Meta Feed)"
+                    >
+                      <span className="text-xs font-mono font-bold">4:5</span>
+                    </button>
+                  </div>
+
+                  {/* View Fit Toggle (Fill vs Fit) */}
+                  <div className="flex items-center gap-1 bg-zinc-100 p-1 rounded-xl border border-zinc-200 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setVideoFit("cover")}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${videoFit === "cover"
+                          ? "bg-[#7F48ED] text-white shadow-xs"
+                          : "text-zinc-600 hover:text-zinc-950"
+                        }`}
+                      title="Fill container (full-bleed crop)"
+                    >
+                      Fill
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVideoFit("contain")}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${videoFit === "contain"
+                          ? "bg-[#7F48ED] text-white shadow-xs"
+                          : "text-zinc-600 hover:text-zinc-950"
+                        }`}
+                      title="Fit entire video without cutting off"
+                    >
+                      Fit
+                    </button>
+                  </div>
+
+                  {/* Fullscreen Button */}
+                  <button
+                    onClick={toggleFullscreen}
+                    className="p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 hover:text-zinc-950 border border-zinc-200 transition-colors cursor-pointer shrink-0"
+                    title="Fullscreen View"
+                  >
+                    {isFullscreen ? <Minimize2 className="w-4 h-4 text-[#FF6700]" /> : <Maximize2 className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Active Video Player Viewport */}
+              <div className="relative w-full flex-1 min-h-0 flex items-center justify-center py-1">
+                {selectedVariant ? (
+                  <div
+                    ref={videoContainerRef}
+                    onClick={togglePlay}
+                    className={`relative bg-[#090D16] rounded-xl lg:rounded-2xl overflow-hidden border border-zinc-300 shadow-lg lg:shadow-xl transition-all duration-300 flex items-center justify-center cursor-pointer select-none group ${aspectRatio === "9:16"
+                        ? "h-[32vh] max-h-[290px] lg:h-full lg:max-h-[74vh] xl:max-h-[78vh] 2xl:max-h-[82vh] aspect-[9/16] w-auto"
+                        : aspectRatio === "1:1"
+                          ? "h-[28vh] max-h-[260px] lg:h-full lg:max-h-[68vh] xl:max-h-[72vh] 2xl:max-h-[76vh] aspect-square w-auto"
+                          : "h-[30vh] max-h-[280px] lg:h-full lg:max-h-[70vh] xl:max-h-[75vh] 2xl:max-h-[79vh] aspect-[4/5] w-auto"
+                      }`}
+                  >
+                    {/* Safe Frame Guides in Square / Portrait when in Fit Mode */}
+                    {aspectRatio !== "9:16" && videoFit === "contain" && (
+                      <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
+                        <div className="h-full aspect-[9/16] border-x border-dashed border-white/20 bg-white/[0.02]" />
+                      </div>
+                    )}
+
+                    <video
+                      ref={videoRef}
+                      src={
+                        aspectRatio === "9:16"
+                          ? selectedVariant.video9x16
+                          : aspectRatio === "1:1"
+                            ? selectedVariant.video1x1
+                            : selectedVariant.video4x5
+                      }
+                      loop
+                      autoPlay
+                      muted={isMuted}
+                      playsInline
+                      className={`w-full h-full relative z-10 transition-all duration-200 ${videoFit === "cover" ? "object-cover" : "object-contain"
+                        }`}
+                    />
+
+                    {/* Big Center Play Indicator (when paused) */}
+                    {!isPlaying && (
+                      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px] flex items-center justify-center transition-all z-20">
+                        <div className="w-16 h-16 rounded-full bg-[#7F48ED] text-white flex items-center justify-center shadow-xl shadow-[#7F48ED]/50 transform scale-100 hover:scale-105 transition-transform">
+                          <Play className="w-7 h-7 fill-white ml-0.5" />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Floating Aspect Indicator */}
+                    <div className="absolute top-3 left-3 z-20 bg-white/90 text-zinc-900 backdrop-blur-md border border-zinc-200 text-[10px] font-bold px-2 py-0.5 rounded-md shadow-xs">
+                      {aspectRatio}
+                    </div>
+
+                    {/* Top Right Quick Controls */}
+                    <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleMute();
+                        }}
+                        className="w-8 h-8 rounded-full bg-white/90 hover:bg-white text-zinc-900 backdrop-blur-md border border-zinc-200 flex items-center justify-center transition-all cursor-pointer shadow-xs"
+                        title={isMuted ? "Unmute Audio" : "Mute Audio"}
+                      >
+                        {isMuted ? <VolumeX className="w-3.5 h-3.5 text-[#FF6700]" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-600" />}
+                      </button>
+
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          togglePlay();
+                        }}
+                        className="w-8 h-8 rounded-full bg-white/90 hover:bg-white text-zinc-900 backdrop-blur-md border border-zinc-200 flex items-center justify-center transition-all cursor-pointer shadow-xs"
+                        title={isPlaying ? "Pause" : "Play"}
+                      >
+                        {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+                      </button>
+
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleFullscreen();
+                        }}
+                        className="w-8 h-8 rounded-full bg-white/90 hover:bg-white text-zinc-900 hover:text-[#FF6700] backdrop-blur-md border border-zinc-200 flex items-center justify-center transition-all cursor-pointer shadow-xs"
+                        title="Fullscreen"
+                      >
+                        {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="h-[460px] w-full max-w-md flex flex-col items-center justify-center text-center p-8 bg-zinc-50 border border-dashed border-zinc-200 rounded-2xl my-auto">
+                    <div className="w-16 h-16 rounded-2xl bg-[#FF6700]/10 border border-[#FF6700]/20 flex items-center justify-center mb-4">
+                      <Sparkles className="w-8 h-8 text-[#FF6700]" />
+                    </div>
+                    <h3 className="text-base font-bold text-zinc-900 mb-1.5">Review Queue is Clear</h3>
+                    <p className="text-xs text-zinc-500 max-w-xs leading-relaxed mb-5">
+                      All example videos have been cleared. Head over to the Generator to test building a real hybrid ad from scratch!
+                    </p>
+                    <div className="flex items-center justify-center">
+                      <Link
+                        href="/studio/generate"
+                        className="flex items-center gap-2 bg-[#FF6700] hover:bg-[#E55C00] text-white text-xs font-bold px-5 py-2.5 rounded-xl transition shadow-xs"
+                      >
+                        <Sparkles className="w-4 h-4" />
+                        <span>Generate Real AI Ad</span>
+                      </Link>
                     </div>
                   </div>
                 )}
-
-                {/* Floating Aspect Indicator */}
-                <div className="absolute top-3 left-3 z-20 bg-white/90 text-zinc-900 backdrop-blur-md border border-zinc-200 text-[10px] font-bold px-2 py-0.5 rounded-md shadow-xs">
-                  {aspectRatio}
-                </div>
-
-                {/* Top Right Quick Controls */}
-                <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleMute();
-                    }}
-                    className="w-8 h-8 rounded-full bg-white/90 hover:bg-white text-zinc-900 backdrop-blur-md border border-zinc-200 flex items-center justify-center transition-all cursor-pointer shadow-xs"
-                    title={isMuted ? "Unmute Audio" : "Mute Audio"}
-                  >
-                    {isMuted ? <VolumeX className="w-3.5 h-3.5 text-[#FF6700]" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-600" />}
-                  </button>
-
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      togglePlay();
-                    }}
-                    className="w-8 h-8 rounded-full bg-white/90 hover:bg-white text-zinc-900 backdrop-blur-md border border-zinc-200 flex items-center justify-center transition-all cursor-pointer shadow-xs"
-                    title={isPlaying ? "Pause" : "Play"}
-                  >
-                    {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-                  </button>
-
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleFullscreen();
-                    }}
-                    className="w-8 h-8 rounded-full bg-white/90 hover:bg-white text-zinc-900 hover:text-[#FF6700] backdrop-blur-md border border-zinc-200 flex items-center justify-center transition-all cursor-pointer shadow-xs"
-                    title="Fullscreen"
-                  >
-                    {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
               </div>
-            ) : (
-              <div className="h-[460px] w-full max-w-md flex flex-col items-center justify-center text-center p-8 bg-zinc-50 border border-dashed border-zinc-200 rounded-2xl my-auto">
-                <div className="w-16 h-16 rounded-2xl bg-[#FF6700]/10 border border-[#FF6700]/20 flex items-center justify-center mb-4">
-                  <Sparkles className="w-8 h-8 text-[#FF6700]" />
-                </div>
-                <h3 className="text-base font-bold text-zinc-900 mb-1.5">Review Queue is Clear</h3>
-                <p className="text-xs text-zinc-500 max-w-xs leading-relaxed mb-5">
-                  All example videos have been cleared. Head over to the Generator to test building a real hybrid ad from scratch!
-                </p>
-                <div className="flex items-center justify-center">
-                  <Link
-                    href="/studio/generate"
-                    className="flex items-center gap-2 bg-[#FF6700] hover:bg-[#E55C00] text-white text-xs font-bold px-5 py-2.5 rounded-xl transition shadow-xs"
+            </div>
+
+            {/* Bottom Bar: 5 Interactive Quality Compliance Gates */}
+            {selectedVariant && (
+              <div className="w-full flex flex-col items-center justify-center pt-2.5 sm:pt-3 border-t border-zinc-200 shrink-0 gap-2">
+                <div className="flex items-center justify-between w-full max-w-4xl px-1 sm:px-2 text-[11px] sm:text-xs">
+                  <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-wrap">
+                    <ShieldCheck className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${allChecksPassed ? "text-emerald-600" : "text-[#FF6700]"}`} />
+                    <span className="text-zinc-700 font-bold uppercase tracking-wider text-[10px] sm:text-[11px] whitespace-nowrap">
+                      Quality Gate:
+                    </span>
+                    <span className={`font-bold whitespace-nowrap text-[10px] sm:text-[11px] ${allChecksPassed ? "text-emerald-600" : "text-[#FF6700]"}`}>
+                      {numPassed}/5 Passed
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowRubric(true)}
+                      className="ml-1 text-[10px] font-bold text-[#7F48ED] bg-purple-50 hover:bg-purple-100 border border-purple-200 px-2 py-0.5 rounded cursor-pointer transition whitespace-nowrap inline-flex items-center gap-1"
+                      title="View QA Quality Standard & Shipping Bar"
+                    >
+                      <Info className="w-3 h-3" />
+                      <span>Quality Bar</span>
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={markAllPass}
+                    disabled={selectedVariant?.status === "approved"}
+                    className="text-[10px] sm:text-[11px] font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2 sm:px-2.5 py-1 rounded-lg border border-emerald-200 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 inline-flex items-center gap-1"
                   >
-                    <Sparkles className="w-4 h-4" />
-                    <span>Generate Real AI Ad</span>
-                  </Link>
+                    <CheckCheck className="w-3.5 h-3.5" />
+                    <span>Mark All Pass</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 w-full max-w-4xl px-1 sm:px-2 text-[11px]">
+                  {/* Check 1: Creator UGC */}
+                  <button
+                    type="button"
+                    disabled={selectedVariant?.status === "approved"}
+                    onClick={() => toggleCheck("creatorVerification")}
+                    className={`flex items-center justify-between p-2 sm:p-2.5 rounded-xl border transition-all cursor-pointer ${checks.creatorVerification
+                        ? "bg-emerald-50 border-emerald-300 text-emerald-800 shadow-xs"
+                        : "bg-orange-50/60 border-orange-200 text-orange-800 hover:bg-orange-100/60"
+                      }`}
+                    title="Creator Verification: Authentic UGC hook verified (0–3s)"
+                  >
+                    <div className="flex items-center gap-1.5 truncate">
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${checks.creatorVerification ? "bg-emerald-500" : "bg-[#FF6700]"}`} />
+                      <span className="font-semibold truncate">1. Creator UGC</span>
+                    </div>
+                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${checks.creatorVerification ? "bg-emerald-100 text-emerald-800" : "bg-orange-100 text-orange-800"}`}>
+                      {checks.creatorVerification ? "PASS" : "CHECK"}
+                    </span>
+                  </button>
+
+                  {/* Check 2: Script Claims */}
+                  <button
+                    type="button"
+                    disabled={selectedVariant?.status === "approved"}
+                    onClick={() => toggleCheck("scriptClaims")}
+                    className={`flex items-center justify-between p-2 sm:p-2.5 rounded-xl border transition-all cursor-pointer ${checks.scriptClaims
+                        ? "bg-emerald-50 border-emerald-300 text-emerald-800 shadow-xs"
+                        : "bg-orange-50/60 border-orange-200 text-orange-800 hover:bg-orange-100/60"
+                      }`}
+                    title="Script Claims: No deceptive or misleading claims"
+                  >
+                    <div className="flex items-center gap-1.5 truncate">
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${checks.scriptClaims ? "bg-emerald-500" : "bg-[#FF6700]"}`} />
+                      <span className="font-semibold truncate">2. Ad Claims</span>
+                    </div>
+                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${checks.scriptClaims ? "bg-emerald-100 text-emerald-800" : "bg-orange-100 text-orange-800"}`}>
+                      {checks.scriptClaims ? "PASS" : "CHECK"}
+                    </span>
+                  </button>
+
+                  {/* Check 3: Client Video */}
+                  <button
+                    type="button"
+                    disabled={selectedVariant?.status === "approved"}
+                    onClick={() => toggleCheck("clientFootagePresent")}
+                    className={`flex items-center justify-between p-2 sm:p-2.5 rounded-xl border transition-all cursor-pointer ${checks.clientFootagePresent
+                        ? "bg-emerald-50 border-emerald-300 text-emerald-800 shadow-xs"
+                        : "bg-orange-50/60 border-orange-200 text-orange-800 hover:bg-orange-100/60"
+                      }`}
+                    title="Client Footage: Authentic product or location video ingested (3–15s)"
+                  >
+                    <div className="flex items-center gap-1.5 truncate">
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${checks.clientFootagePresent ? "bg-emerald-500" : "bg-[#FF6700]"}`} />
+                      <span className="font-semibold truncate">3. Client Video</span>
+                    </div>
+                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${checks.clientFootagePresent ? "bg-emerald-100 text-emerald-800" : "bg-orange-100 text-orange-800"}`}>
+                      {checks.clientFootagePresent ? "PASS" : "CHECK"}
+                    </span>
+                  </button>
+
+                  {/* Check 4: AI Watermark (Selective Disclosure) */}
+                  <button
+                    type="button"
+                    disabled={selectedVariant?.status === "approved" || !isAiDisclosureRequired}
+                    onClick={() => toggleCheck("disclosureState")}
+                    className={`flex items-center justify-between p-2 sm:p-2.5 rounded-xl border transition-all ${selectedVariant?.status === "approved" || !isAiDisclosureRequired ? "cursor-default" : "cursor-pointer"
+                      } ${!isAiDisclosureRequired
+                        ? "bg-emerald-50/70 border-emerald-200 text-emerald-800"
+                        : checks.disclosureState
+                          ? "bg-emerald-50 border-emerald-300 text-emerald-800 shadow-xs"
+                          : "bg-orange-50/60 border-orange-200 text-orange-800 hover:bg-orange-100/60"
+                      }`}
+                    title={
+                      !isAiDisclosureRequired
+                        ? "Selective Disclosure: 100% Real Footage dominant. AI disclosure label not required."
+                        : "Disclosure State: AI-Generated Media watermark confirmed visible on synthetic gap-fill"
+                    }
+                  >
+                    <div className="flex items-center gap-1.5 truncate">
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${!isAiDisclosureRequired || checks.disclosureState ? "bg-emerald-500" : "bg-[#FF6700]"}`} />
+                      <span className="font-semibold truncate">4. AI Label</span>
+                    </div>
+                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${!isAiDisclosureRequired ? "bg-emerald-100 text-emerald-800 font-mono" : checks.disclosureState ? "bg-emerald-100 text-emerald-800" : "bg-orange-100 text-orange-800"}`}>
+                      {!isAiDisclosureRequired ? "NOT REQ" : checks.disclosureState ? "PASS" : "CHECK"}
+                    </span>
+                  </button>
+
+                  {/* Check 5: Human Creative Director Taste Sign-Off */}
+                  <button
+                    type="button"
+                    disabled={selectedVariant?.status === "approved"}
+                    onClick={() => toggleCheck("creativeDirectorSignOff")}
+                    className={`flex items-center justify-between p-2 sm:p-2.5 rounded-xl border transition-all cursor-pointer ${checks.creativeDirectorSignOff
+                        ? "bg-purple-50 border-purple-300 text-purple-900 shadow-xs ring-1 ring-purple-300"
+                        : "bg-purple-50/40 border-purple-200 text-purple-800 hover:bg-purple-100/60"
+                      }`}
+                    title="Creative Director Taste Gate: Verified 0–3s hook pacing, audio ducking mix, visual rhythm, & brand craft by Robert Clark"
+                  >
+                    <div className="flex items-center gap-1.5 truncate">
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${checks.creativeDirectorSignOff ? "bg-[#7F48ED]" : "bg-purple-300"}`} />
+                      <span className="font-bold truncate text-[10px] sm:text-[11px]">5. CD Taste Gate</span>
+                    </div>
+                    <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded ${checks.creativeDirectorSignOff ? "bg-purple-200 text-purple-950" : "bg-purple-100 text-purple-800"}`}>
+                      {checks.creativeDirectorSignOff ? "PASS" : "SIGN"}
+                    </span>
+                  </button>
                 </div>
               </div>
             )}
-          </div>
-        </div>
 
-        {/* Bottom Bar: 5 Interactive Quality Compliance Gates */}
-        {selectedVariant && (
-            <div className="w-full flex flex-col items-center justify-center pt-2.5 sm:pt-3 border-t border-zinc-200 shrink-0 gap-2">
-              <div className="flex items-center justify-between w-full max-w-4xl px-1 sm:px-2 text-[11px] sm:text-xs">
-                <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-wrap">
-                  <ShieldCheck className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${allChecksPassed ? "text-emerald-600" : "text-[#FF6700]"}`} />
-                  <span className="text-zinc-700 font-bold uppercase tracking-wider text-[10px] sm:text-[11px] whitespace-nowrap">
-                    Quality Gate:
-                  </span>
-                  <span className={`font-bold whitespace-nowrap text-[10px] sm:text-[11px] ${allChecksPassed ? "text-emerald-600" : "text-[#FF6700]"}`}>
-                    {numPassed}/5 Passed
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowRubric(true)}
-                    className="ml-1 text-[10px] font-bold text-[#7F48ED] bg-purple-50 hover:bg-purple-100 border border-purple-200 px-2 py-0.5 rounded cursor-pointer transition whitespace-nowrap inline-flex items-center gap-1"
-                    title="View QA Quality Standard & Shipping Bar"
-                  >
-                    <Info className="w-3 h-3" />
-                    <span>Quality Bar</span>
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={markAllPass}
-                  disabled={selectedVariant?.status === "approved"}
-                  className="text-[10px] sm:text-[11px] font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2 sm:px-2.5 py-1 rounded-lg border border-emerald-200 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 inline-flex items-center gap-1"
-                >
-                  <CheckCheck className="w-3.5 h-3.5" />
-                  <span>Mark All Pass</span>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 w-full max-w-4xl px-1 sm:px-2 text-[11px]">
-                {/* Check 1: Creator UGC */}
-                <button
-                  type="button"
-                  disabled={selectedVariant?.status === "approved"}
-                  onClick={() => toggleCheck("creatorVerification")}
-                  className={`flex items-center justify-between p-2 sm:p-2.5 rounded-xl border transition-all cursor-pointer ${
-                    checks.creatorVerification
-                      ? "bg-emerald-50 border-emerald-300 text-emerald-800 shadow-xs"
-                      : "bg-orange-50/60 border-orange-200 text-orange-800 hover:bg-orange-100/60"
-                  }`}
-                  title="Creator Verification: Authentic UGC hook verified (0–3s)"
-                >
-                  <div className="flex items-center gap-1.5 truncate">
-                    <span className={`w-2 h-2 rounded-full shrink-0 ${checks.creatorVerification ? "bg-emerald-500" : "bg-[#FF6700]"}`} />
-                    <span className="font-semibold truncate">1. Creator UGC</span>
-                  </div>
-                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${checks.creatorVerification ? "bg-emerald-100 text-emerald-800" : "bg-orange-100 text-orange-800"}`}>
-                    {checks.creatorVerification ? "PASS" : "CHECK"}
-                  </span>
-                </button>
-
-                {/* Check 2: Script Claims */}
-                <button
-                  type="button"
-                  disabled={selectedVariant?.status === "approved"}
-                  onClick={() => toggleCheck("scriptClaims")}
-                  className={`flex items-center justify-between p-2 sm:p-2.5 rounded-xl border transition-all cursor-pointer ${
-                    checks.scriptClaims
-                      ? "bg-emerald-50 border-emerald-300 text-emerald-800 shadow-xs"
-                      : "bg-orange-50/60 border-orange-200 text-orange-800 hover:bg-orange-100/60"
-                  }`}
-                  title="Script Claims: No deceptive or misleading claims"
-                >
-                  <div className="flex items-center gap-1.5 truncate">
-                    <span className={`w-2 h-2 rounded-full shrink-0 ${checks.scriptClaims ? "bg-emerald-500" : "bg-[#FF6700]"}`} />
-                    <span className="font-semibold truncate">2. Ad Claims</span>
-                  </div>
-                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${checks.scriptClaims ? "bg-emerald-100 text-emerald-800" : "bg-orange-100 text-orange-800"}`}>
-                    {checks.scriptClaims ? "PASS" : "CHECK"}
-                  </span>
-                </button>
-
-                {/* Check 3: Client Video */}
-                <button
-                  type="button"
-                  disabled={selectedVariant?.status === "approved"}
-                  onClick={() => toggleCheck("clientFootagePresent")}
-                  className={`flex items-center justify-between p-2 sm:p-2.5 rounded-xl border transition-all cursor-pointer ${
-                    checks.clientFootagePresent
-                      ? "bg-emerald-50 border-emerald-300 text-emerald-800 shadow-xs"
-                      : "bg-orange-50/60 border-orange-200 text-orange-800 hover:bg-orange-100/60"
-                  }`}
-                  title="Client Footage: Authentic product or location video ingested (3–15s)"
-                >
-                  <div className="flex items-center gap-1.5 truncate">
-                    <span className={`w-2 h-2 rounded-full shrink-0 ${checks.clientFootagePresent ? "bg-emerald-500" : "bg-[#FF6700]"}`} />
-                    <span className="font-semibold truncate">3. Client Video</span>
-                  </div>
-                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${checks.clientFootagePresent ? "bg-emerald-100 text-emerald-800" : "bg-orange-100 text-orange-800"}`}>
-                    {checks.clientFootagePresent ? "PASS" : "CHECK"}
-                  </span>
-                </button>
-
-                {/* Check 4: AI Watermark (Selective Disclosure) */}
-                <button
-                  type="button"
-                  disabled={selectedVariant?.status === "approved" || !isAiDisclosureRequired}
-                  onClick={() => toggleCheck("disclosureState")}
-                  className={`flex items-center justify-between p-2 sm:p-2.5 rounded-xl border transition-all ${
-                    selectedVariant?.status === "approved" || !isAiDisclosureRequired ? "cursor-default" : "cursor-pointer"
-                  } ${
-                    !isAiDisclosureRequired
-                      ? "bg-emerald-50/70 border-emerald-200 text-emerald-800"
-                      : checks.disclosureState
-                      ? "bg-emerald-50 border-emerald-300 text-emerald-800 shadow-xs"
-                      : "bg-orange-50/60 border-orange-200 text-orange-800 hover:bg-orange-100/60"
-                  }`}
-                  title={
-                    !isAiDisclosureRequired
-                      ? "Selective Disclosure: 100% Real Footage dominant. AI disclosure label not required."
-                      : "Disclosure State: AI-Generated Media watermark confirmed visible on synthetic gap-fill"
-                  }
-                >
-                  <div className="flex items-center gap-1.5 truncate">
-                    <span className={`w-2 h-2 rounded-full shrink-0 ${!isAiDisclosureRequired || checks.disclosureState ? "bg-emerald-500" : "bg-[#FF6700]"}`} />
-                    <span className="font-semibold truncate">4. AI Label</span>
-                  </div>
-                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${!isAiDisclosureRequired ? "bg-emerald-100 text-emerald-800 font-mono" : checks.disclosureState ? "bg-emerald-100 text-emerald-800" : "bg-orange-100 text-orange-800"}`}>
-                    {!isAiDisclosureRequired ? "NOT REQ" : checks.disclosureState ? "PASS" : "CHECK"}
-                  </span>
-                </button>
-
-                {/* Check 5: Human Creative Director Taste Sign-Off */}
-                <button
-                  type="button"
-                  disabled={selectedVariant?.status === "approved"}
-                  onClick={() => toggleCheck("creativeDirectorSignOff")}
-                  className={`flex items-center justify-between p-2 sm:p-2.5 rounded-xl border transition-all cursor-pointer ${
-                    checks.creativeDirectorSignOff
-                      ? "bg-purple-50 border-purple-300 text-purple-900 shadow-xs ring-1 ring-purple-300"
-                      : "bg-purple-50/40 border-purple-200 text-purple-800 hover:bg-purple-100/60"
-                  }`}
-                  title="Creative Director Taste Gate: Verified 0–3s hook pacing, audio ducking mix, visual rhythm, & brand craft by Robert Clark"
-                >
-                  <div className="flex items-center gap-1.5 truncate">
-                    <span className={`w-2 h-2 rounded-full shrink-0 ${checks.creativeDirectorSignOff ? "bg-[#7F48ED]" : "bg-purple-300"}`} />
-                    <span className="font-bold truncate text-[10px] sm:text-[11px]">5. CD Taste Gate</span>
-                  </div>
-                  <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded ${checks.creativeDirectorSignOff ? "bg-purple-200 text-purple-950" : "bg-purple-100 text-purple-800"}`}>
-                    {checks.creativeDirectorSignOff ? "PASS" : "SIGN"}
-                  </span>
-                </button>
-              </div>
+            {/* Mobile-Only Decision Hub & Creative Brief (< 1024px) */}
+            <div className="lg:hidden w-full flex flex-col gap-4 mt-4 pt-4 border-t border-zinc-200">
+              {renderDecisionAndBrief()}
             </div>
-          )}
+          </main>
 
-          {/* Mobile-Only Decision Hub & Creative Brief (< 1024px) */}
-          <div className="lg:hidden w-full flex flex-col gap-4 mt-4 pt-4 border-t border-zinc-200">
+          {/* Desktop-Only Right Panel: Decision Hub & Creative Brief (>= 1024px) */}
+          <aside className="hidden lg:flex w-full lg:w-[340px] xl:w-[400px] 2xl:w-[440px] shrink-0 flex flex-col gap-4 lg:h-full lg:overflow-y-auto scrollbar-thin">
             {renderDecisionAndBrief()}
-          </div>
-        </main>
-
-        {/* Desktop-Only Right Panel: Decision Hub & Creative Brief (>= 1024px) */}
-        <aside className="hidden lg:flex w-full lg:w-[340px] xl:w-[400px] 2xl:w-[440px] shrink-0 flex flex-col gap-4 lg:h-full lg:overflow-y-auto scrollbar-thin">
-          {renderDecisionAndBrief()}
-        </aside>
-      </div>
+          </aside>
+        </div>
       )}
 
       {/* 3. Change Request Notes Modal (Clean Light Card) */}

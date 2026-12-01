@@ -215,6 +215,40 @@ export async function createPresignedUploadUrl(
 }
 
 /**
+ * Create a short-lived presigned GET URL for private `s3://bucket/key` objects.
+ */
+export async function createPresignedDownloadUrl(
+  storageUrl: string,
+  expiresInSeconds = 900
+): Promise<string | null> {
+  if (!storageUrl.startsWith("s3://")) return null;
+  const withoutScheme = storageUrl.slice(5);
+  const slashIdx = withoutScheme.indexOf("/");
+  if (slashIdx === -1) return null;
+
+  const bucket = withoutScheme.slice(0, slashIdx);
+  const key = withoutScheme.slice(slashIdx + 1);
+  const allowedBuckets = new Set([BUCKET_RAW, BUCKET_VARIANTS, BUCKET_THUMBNAILS]);
+  if (!allowedBuckets.has(bucket) || !key) return null;
+
+  const localMirror = path.resolve(process.cwd(), "public", "storage", key);
+  const client = getR2Client();
+  if (!client) {
+    return fs.existsSync(localMirror) ? `/storage/${key.replace(/\\/g, "/")}` : null;
+  }
+
+  try {
+    return await getSignedUrl(
+      client,
+      new GetObjectCommand({ Bucket: bucket, Key: key }),
+      { expiresIn: expiresInSeconds }
+    );
+  } catch {
+    return fs.existsSync(localMirror) ? `/storage/${key.replace(/\\/g, "/")}` : null;
+  }
+}
+
+/**
  * Best-effort delete of an object in R2 or local storage.
  */
 export async function deleteStudioObject(storageUrl: string): Promise<void> {

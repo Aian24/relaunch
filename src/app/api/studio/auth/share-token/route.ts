@@ -1,11 +1,10 @@
 import { NextResponse } from "next/server";
-import { requireStudioAdmin, signClientShareToken } from "@/lib/studioAuth";
+import { requireStudioAdmin, signClientPortalToken, signClientShareToken } from "@/lib/studioAuth";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Generates an HMAC-signed, variant-scoped token so admins can share a single
- * read-only Client Review link without exposing the Admin portal or other jobs.
+ * Generates an HMAC-signed token scoped to a single variant OR a client's multi-ad review portal.
  */
 export async function GET(request: Request) {
   const auth = await requireStudioAdmin(request);
@@ -13,10 +12,17 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const variantId = (searchParams.get("variantId") || "").trim();
+  const clientId = (searchParams.get("clientId") || "").trim();
+
+  if (clientId) {
+    const shareToken = await signClientPortalToken(clientId);
+    return NextResponse.json({ ok: true, scope: "client_portal", clientId, shareToken });
+  }
+
   if (!variantId) {
-    return NextResponse.json({ ok: false, error: "variantId is required" }, { status: 400 });
+    return NextResponse.json({ ok: false, error: "variantId or clientId is required" }, { status: 400 });
   }
 
   const shareToken = await signClientShareToken(variantId);
-  return NextResponse.json({ ok: true, variantId, shareToken });
+  return NextResponse.json({ ok: true, scope: "client_review", variantId, shareToken });
 }

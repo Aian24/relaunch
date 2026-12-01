@@ -20,8 +20,9 @@ export interface StudioSessionPayload {
 }
 
 interface ClientSharePayload {
-  vid: string;
-  scope: "client_review";
+  vid?: string;
+  cid?: string;
+  scope: "client_review" | "client_portal";
   iat: number;
   exp: number;
 }
@@ -204,24 +205,40 @@ export async function signClientShareToken(
   return `${payloadB64}.${toBase64Url(new Uint8Array(sigBuf))}`;
 }
 
-/**
- * Validates a client share token against the requested variantId.
- */
-export async function verifyClientShareToken(
-  variantId?: string | null,
-  token?: string | null
-): Promise<boolean> {
-  if (!variantId || !token) return false;
+export async function signClientPortalToken(
+  clientId: string,
+  ttlSeconds: number = CLIENT_SHARE_TTL_SECONDS
+): Promise<string> {
   const secret = getAuthSecret();
-  if (!secret) return false;
+  if (!secret) {
+    throw new Error("STUDIO_AUTH_SECRET is missing or too short.");
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const payload: ClientSharePayload = {
+    cid: clientId,
+    scope: "client_portal",
+    iat: now,
+    exp: now + ttlSeconds,
+  };
+  const payloadB64 = toBase64Url(encoder.encode(JSON.stringify(payload)));
+  const key = await importHmacKey(secret, "sign");
+  const sigBuf = await crypto.subtle.sign("HMAC", key, encoder.encode(`share:${payloadB64}`));
+  return `${payloadB64}.${toBase64Url(new Uint8Array(sigBuf))}`;
+}
+
+async function decodeAndVerifySharePayload(token?: string | null): Promise<ClientSharePayload | null> {
+  if (!token) return null;
+  const secret = getAuthSecret();
+  if (!secret) return null;
 
   const parts = token.split(".");
-  if (parts.length !== 2) return false;
+  if (parts.length !== 2) return null;
   const [payloadB64, sigB64] = parts;
 
   const sigBytes = fromBase64Url(sigB64);
   const payloadBytes = fromBase64Url(payloadB64);
-  if (!sigBytes || !payloadBytes) return false;
+  if (!sigBytes || !payloadBytes) return null;
 
   try {
     const key = await importHmacKey(secret, "verify");
@@ -231,19 +248,45 @@ export async function verifyClientShareToken(
       sigBytes as BufferSource,
       encoder.encode(`share:${payloadB64}`)
     );
-    if (!valid) return false;
+    if (!valid) return null;
 
     const payload = JSON.parse(decoder.decode(payloadBytes)) as ClientSharePayload;
     const now = Math.floor(Date.now() / 1000);
-    return (
-      payload?.scope === "client_review" &&
-      payload.vid === variantId &&
-      typeof payload.exp === "number" &&
-      payload.exp > now
-    );
+    if (typeof payload?.exp !== "number" || payload.exp <= now) return null;
+    return payload;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/**
+ * Validates a client share token against the requested variantId.
+ */
+export async function verifyClientShareToken(
+  variantId?: string | null,
+  token?: string | null
+): Promise<boolean> {
+  if (!variantId || !token) return false;
+  const payload = await decodeAndVerifySharePayload(token);
+  return Boolean(payload?.scope === "client_review" && payload.vid === variantId);
+}
+
+/**
+ * Validates a client-portal share token for multi-ad white-label review.
+ */
+export async function verifyClientPortalToken(
+  clientId?: string | null,
+  token?: string | null
+): Promise<boolean> {
+  if (!clientId || !token) return false;
+  const payload = await decodeAndVerifySharePayload(token);
+  return Boolean(payload?.scope === "client_portal" && payload.cid === clientId);
+}
+
+export async function getAuthorizedClientIdFromShareToken(token?: string | null): Promise<string | null> {
+  const payload = await decodeAndVerifySharePayload(token);
+  if (payload?.scope === "client_portal" && payload.cid) return payload.cid;
+  return null;
 }
 
 export function getCookieFromRequest(request: Request, cookieName: string = STUDIO_SESSION_COOKIE): string | null {

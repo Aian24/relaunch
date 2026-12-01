@@ -29,7 +29,7 @@ export async function GET(
       return NextResponse.json({ ok: false, error: "Client not found" }, { status: 404 });
     }
 
-    const [approvedCreators, rawFootage, clips, mediaAssets, deliverables, reviewLinks] =
+    const [approvedCreators, rawFootage, clips, mediaAssets, deliverables, reviewLinks, allJobs] =
       await Promise.all([
         listClientApprovedCreators(client.id),
         listClientRawFootage(client.id),
@@ -37,9 +37,9 @@ export async function GET(
         listClientMediaAssets({ clientId: client.id }),
         listApprovedDeliverables(client.id),
         listReviewLinks(client.id),
+        getAllAdJobs(false),
       ]);
 
-    const allJobs = getAllAdJobs(false);
     const adJobs = allJobs
       .filter(
         (j) =>

@@ -16,7 +16,11 @@ import {
   getLocalStoragePath,
   uploadStudioObject,
 } from "@/lib/r2Storage";
-import { processRawFootageIngest } from "@/lib/rawFootageIngest";
+import {
+  enqueueRawFootageIngest,
+  processRawFootageIngest,
+} from "@/lib/rawFootageIngest";
+import { updateRawFootage } from "@/lib/clientStore";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +37,20 @@ export async function GET(
   }
 
   const rawFootage = await listClientRawFootage(client.id);
+  const cutoffMs = Date.now() - 15 * 60 * 1000;
+  for (const item of rawFootage) {
+    if (
+      (item.status === "processing" || item.status === "raw") &&
+      new Date(item.uploadedAt).getTime() < cutoffMs
+    ) {
+      item.status = "failed";
+      item.errorMessage = "Transcode timed out after 15 minutes. Click Retry to re-process.";
+      await updateRawFootage(item.id, {
+        status: "failed",
+        errorMessage: item.errorMessage,
+      }).catch(() => {});
+    }
+  }
   return NextResponse.json({ ok: true, rawFootage });
 }
 
@@ -51,9 +69,19 @@ export async function POST(
   try {
     const contentType = request.headers.get("content-type") || "";
 
-    // Option A: JSON registration after presigned R2 direct upload
+    // Option A: Retry failed transcode or JSON registration after presigned R2 direct upload
     if (contentType.includes("application/json")) {
       const body = await request.json().catch(() => ({}));
+      if (body.action === "retry" && typeof body.rawId === "string" && body.rawId.trim()) {
+        const existing = await getRawFootageById(body.rawId.trim());
+        if (!existing || existing.clientId !== client.id) {
+          return NextResponse.json({ ok: false, error: "Raw footage not found" }, { status: 404 });
+        }
+        await updateRawFootage(existing.id, { status: "raw", errorMessage: undefined });
+        enqueueRawFootageIngest(existing.id, client.slug);
+        return NextResponse.json({ ok: true, retried: true, rawId: existing.id }, { status: 202 });
+      }
+
       const storageUrl = String(body.storageUrl || "").trim();
       const filename = String(body.filename || "raw-video.mp4").trim();
       const mime = String(body.mime || "video/mp4").trim();
@@ -74,10 +102,10 @@ export async function POST(
         status: "raw",
       });
 
-      // Kick off non-blocking transcode + sprite generation
-      void processRawFootageIngest(record.id, client.slug);
+      // Kick off non-blocking transcode + sprite generation via concurrency queue
+      enqueueRawFootageIngest(record.id, client.slug);
 
-      return NextResponse.json({ ok: true, rawFootage: [record] }, { status: 201 });
+      return NextResponse.json({ ok: true, rawFootage: [record] }, { status: 202 });
     }
 
     // Option B: Multipart upload (supports multiple raw MP4/MOV/HEVC files at once)
@@ -122,11 +150,11 @@ export async function POST(
       });
 
       createdRecords.push(record);
-      // Kick off async transcode-on-ingest
-      void processRawFootageIngest(record.id, client.slug, diskPath);
+      // Enqueue async transcode-on-ingest
+      enqueueRawFootageIngest(record.id, client.slug, diskPath);
     }
 
-    return NextResponse.json({ ok: true, rawFootage: createdRecords }, { status: 201 });
+    return NextResponse.json({ ok: true, rawFootage: createdRecords }, { status: 202 });
   } catch (err: any) {
     console.error("[POST /api/studio/clients/[id]/footage/raw]", err);
     return NextResponse.json(

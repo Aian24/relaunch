@@ -13,6 +13,7 @@ import {
   Sparkles,
   Play,
   Edit3,
+  RefreshCw,
 } from "lucide-react";
 import type {
   ClientClip,
@@ -21,6 +22,7 @@ import type {
   SceneRole,
 } from "@/types/client";
 import ClientFootageTrimmer, { SCENE_ROLE_OPTIONS } from "@/components/studio/ClientFootageTrimmer";
+import { toPlayableMediaUrl } from "@/lib/mediaUrl";
 
 interface ClientFootageTabProps {
   clientId: string;
@@ -177,6 +179,17 @@ export default function ClientFootageTab({
     }
   };
 
+  const handleRetryRaw = async (rawId: string) => {
+    setRawFootage((prev) =>
+      prev.map((r) => (r.id === rawId ? { ...r, status: "raw", errorMessage: undefined } : r))
+    );
+    await fetch(`/api/studio/clients/${clientId}/footage/raw`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "retry", rawId }),
+    }).catch(() => {});
+  };
+
   const handleDeleteClip = async (clipId: string) => {
     const res = await fetch(`/api/studio/clients/${clientId}/clips/${clipId}`, {
       method: "DELETE",
@@ -278,7 +291,7 @@ export default function ClientFootageTab({
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-16 h-11 rounded-lg bg-purple-50 border border-[#7F48ED]/30 overflow-hidden shrink-0 flex items-center justify-center">
                       {raw.thumbnailUrl ? (
-                        <img src={raw.thumbnailUrl} alt={raw.filename} className="w-full h-full object-cover" />
+                        <img src={toPlayableMediaUrl(raw.thumbnailUrl)} alt={raw.filename} className="w-full h-full object-cover" />
                       ) : (
                         <Film className="w-4 h-4 text-[#7F48ED]" />
                       )}
@@ -311,10 +324,21 @@ export default function ClientFootageTab({
                       </span>
                     )}
                     {raw.status === "failed" && (
-                      <span className="px-2.5 py-1 rounded-full bg-red-50 border border-red-200 text-red-700 font-bold text-[10px] inline-flex items-center gap-1">
-                        <AlertTriangle className="w-3 h-3" />
-                        <span>Failed</span>
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="px-2.5 py-1 rounded-full bg-red-50 border border-red-200 text-red-700 font-bold text-[10px] inline-flex items-center gap-1">
+                          <AlertTriangle className="w-3 h-3" />
+                          <span>Failed</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRetryRaw(raw.id)}
+                          className="px-2.5 py-1 rounded-full bg-orange-50 hover:bg-[#FF6700] text-[#FF6700] hover:text-white border border-[#FF6700]/30 font-bold text-[10px] inline-flex items-center gap-1 transition cursor-pointer"
+                          title="Retry Transcode"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Retry</span>
+                        </button>
+                      </div>
                     )}
 
                     <button
@@ -427,8 +451,8 @@ export default function ClientFootageTab({
                 >
                   <div className="relative aspect-[9/16] max-h-64 bg-black">
                     <video
-                      src={clip.previewUrl || clip.sourcePlayableUrl || clip.sourceStorageUrl}
-                      poster={clip.thumbnailUrl}
+                      src={toPlayableMediaUrl(clip.previewUrl || clip.sourcePlayableUrl || clip.sourceStorageUrl)}
+                      poster={toPlayableMediaUrl(clip.thumbnailUrl)}
                       controls
                       muted
                       loop

@@ -33,7 +33,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const deletedJobs = getDeletedAdJobs();
+  const deletedJobs = await getDeletedAdJobs();
 
   const variants = deletedJobs.map((job) => ({
     id: job.id,
@@ -83,7 +83,7 @@ export async function POST(request: Request) {
     const action = String(body.action || "restore").toLowerCase();
 
     if (action === "restore_all") {
-      restoreAllAdJobs();
+      await restoreAllAdJobs();
       return NextResponse.json({ ok: true, message: "All deleted ads restored to Review Queue" });
     }
 
@@ -95,7 +95,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "No ad IDs specified for restoration" }, { status: 400 });
     }
 
-    restoreAdJobs(ids);
+    await restoreAdJobs(ids);
     return NextResponse.json({
       ok: true,
       message: `Restored ${ids.length} ad(s) to Review Queue`,
@@ -125,21 +125,21 @@ export async function DELETE(request: Request) {
     }
 
     if (body && Array.isArray(body.ids) && body.ids.length > 0) {
-      permanentlyDeleteAdJobs(body.ids);
+      await permanentlyDeleteAdJobs(body.ids);
       return NextResponse.json({
         ok: true,
         message: `Permanently purged ${body.ids.length} ad(s)`,
         purgedIds: body.ids,
       });
     } else if (body && typeof body.id === "string" && body.id.trim()) {
-      permanentlyDeleteAdJobs([body.id.trim()]);
+      await permanentlyDeleteAdJobs([body.id.trim()]);
       return NextResponse.json({
         ok: true,
         message: "Permanently purged ad",
         purgedIds: [body.id.trim()],
       });
     } else {
-      clearAllDeletedAdJobs();
+      await clearAllDeletedAdJobs();
       return NextResponse.json({ ok: true, message: "Trash emptied permanently" });
     }
   } catch (err: any) {

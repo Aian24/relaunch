@@ -31,6 +31,7 @@ import {
   ChevronUp,
   Eye,
   Share2,
+  Layers,
 } from "lucide-react";
 import type {
   ApprovedDeliverableRecord,
@@ -100,6 +101,7 @@ export default function ClientWorkspacePage() {
   const [newLinkAdId, setNewLinkAdId] = useState("");
   const [newLinkLabel, setNewLinkLabel] = useState("");
   const [isCreatingLink, setIsCreatingLink] = useState(false);
+  const [isCreatingPortalLink, setIsCreatingPortalLink] = useState(false);
   const [linkStatusFilter, setLinkStatusFilter] = useState<"all" | "active" | "revoked">("all");
   const [linkSearch, setLinkSearch] = useState("");
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
@@ -276,6 +278,35 @@ export default function ClientWorkspacePage() {
     }
   };
 
+  const handleCreatePortalLink = async () => {
+    if (!client) return;
+    setIsCreatingPortalLink(true);
+    try {
+      const res = await fetch(`/api/studio/clients/${client.id}/review-links`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scope: "client_portal",
+          label: newLinkLabel.trim() || `${client.name} — Multi-Ad Client Portal`,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok && data.link) {
+        setReviewLinks((prev) => [data.link, ...prev]);
+        setNewLinkLabel("");
+        const shareUrl = buildShareUrl(data.link);
+        if (typeof navigator !== "undefined" && navigator.clipboard && shareUrl) {
+          navigator.clipboard.writeText(shareUrl).catch(() => { });
+        }
+        showToast("Multi-ad Client Review Portal link created & copied!");
+      } else {
+        showToast(data.error || "Failed to create portal link");
+      }
+    } finally {
+      setIsCreatingPortalLink(false);
+    }
+  };
+
   const handleRevokeReviewLink = async (linkId: string) => {
     if (!client) return;
     const res = await fetch(`/api/studio/clients/${client.id}/review-links?linkId=${linkId}`, {
@@ -289,8 +320,24 @@ export default function ClientWorkspacePage() {
     }
   };
 
+  const isPortalToken = (token: string): boolean => {
+    try {
+      const b64 = token.split(".")[0]?.replace(/-/g, "+").replace(/_/g, "/");
+      if (!b64 || typeof atob !== "function") return false;
+      const parsed = JSON.parse(atob(b64));
+      return parsed?.scope === "client_portal";
+    } catch {
+      return false;
+    }
+  };
+
   const buildShareUrl = (link: ReviewLinkRecord) => {
     if (typeof window === "undefined") return "";
+    if (isPortalToken(link.shareToken)) {
+      return `${window.location.origin}/studio/review?clientId=${encodeURIComponent(
+        link.clientId
+      )}&clientView=true&shareToken=${encodeURIComponent(link.shareToken)}`;
+    }
     return `${window.location.origin}/studio/review?variantId=${encodeURIComponent(
       link.adId
     )}&clientView=true&shareToken=${encodeURIComponent(link.shareToken)}`;
@@ -429,11 +476,10 @@ export default function ClientWorkspacePage() {
                   key={tab.id}
                   type="button"
                   onClick={() => switchTab(tab.id)}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap transition cursor-pointer ${
-                    active
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap transition cursor-pointer ${active
                       ? "border-[#FF6700] text-zinc-900"
                       : "border-transparent text-zinc-500 hover:text-zinc-900"
-                  }`}
+                    }`}
                 >
                   {tab.icon}
                   <span>{tab.label}</span>
@@ -674,11 +720,10 @@ export default function ClientWorkspacePage() {
                       return (
                         <label
                           key={badge.id}
-                          className={`flex items-start gap-2 p-2.5 rounded-xl border cursor-pointer transition ${
-                            checked
+                          className={`flex items-start gap-2 p-2.5 rounded-xl border cursor-pointer transition ${checked
                               ? "bg-purple-50/70 border-[#7F48ED]"
                               : "bg-zinc-50 border-zinc-200 hover:border-zinc-300"
-                          }`}
+                            }`}
                         >
                           <input
                             type="checkbox"
@@ -743,11 +788,10 @@ export default function ClientWorkspacePage() {
                         key={c.hex}
                         type="button"
                         onClick={() => setBrandColor(c.hex)}
-                        className={`w-7 h-7 rounded-full border-2 cursor-pointer transition ${
-                          brandColor === c.hex
+                        className={`w-7 h-7 rounded-full border-2 cursor-pointer transition ${brandColor === c.hex
                             ? "ring-2 ring-[#7F48ED] ring-offset-2 border-white scale-110"
                             : "border-transparent"
-                        }`}
+                          }`}
                         style={{ backgroundColor: c.hex }}
                         title={c.name}
                       />
@@ -845,11 +889,10 @@ export default function ClientWorkspacePage() {
                     return (
                       <label
                         key={creator.id}
-                        className={`flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer ${
-                          isChecked
+                        className={`flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer ${isChecked
                             ? "bg-purple-50 border-[#7F48ED]"
                             : "bg-zinc-50 border-zinc-200 hover:border-zinc-300"
-                        }`}
+                          }`}
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <input
@@ -989,17 +1032,15 @@ export default function ClientWorkspacePage() {
                         key={st.id}
                         type="button"
                         onClick={() => setAdsStageFilter(st.id)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition cursor-pointer ${
-                          active
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition cursor-pointer ${active
                             ? "bg-[#7F48ED] text-white border-[#7F48ED] shadow-xs"
                             : "bg-zinc-50 text-zinc-600 border-zinc-200 hover:border-[#7F48ED]/50 hover:text-[#7F48ED]"
-                        }`}
+                          }`}
                       >
                         <span>{st.label}</span>
                         <span
-                          className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                            active ? "bg-white text-[#7F48ED]" : "bg-zinc-200 text-zinc-700"
-                          }`}
+                          className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${active ? "bg-white text-[#7F48ED]" : "bg-zinc-200 text-zinc-700"
+                            }`}
                         >
                           {st.count}
                         </span>
@@ -1052,8 +1093,8 @@ export default function ClientWorkspacePage() {
                       ratio === "1:1"
                         ? job.variants?.v1x1 || job.variants?.v9x16
                         : ratio === "4:5"
-                        ? job.variants?.v4x5 || job.variants?.v9x16
-                        : job.variants?.v9x16;
+                          ? job.variants?.v4x5 || job.variants?.v9x16
+                          : job.variants?.v9x16;
                     const isPlaying = playingAdId === job.id;
                     const isExpanded = expandedAdId === job.id;
 
@@ -1066,11 +1107,10 @@ export default function ClientWorkspacePage() {
                         <div className="p-4 space-y-3">
                           <div className="flex items-center justify-between gap-2">
                             <span
-                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                                stage === "approved" || stage === "delivered"
+                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${stage === "approved" || stage === "delivered"
                                   ? "bg-[#7F48ED] text-white"
                                   : "bg-[#FF6700] text-white"
-                              }`}
+                                }`}
                             >
                               {job.status.replace("_", " ")}
                             </span>
@@ -1082,11 +1122,10 @@ export default function ClientWorkspacePage() {
                                   key={r}
                                   type="button"
                                   onClick={() => setAdAspectMap((prev) => ({ ...prev, [job.id]: r }))}
-                                  className={`px-1.5 py-0.5 rounded cursor-pointer ${
-                                    ratio === r
+                                  className={`px-1.5 py-0.5 rounded cursor-pointer ${ratio === r
                                       ? "bg-[#7F48ED] text-white"
                                       : "text-zinc-500 hover:text-[#7F48ED]"
-                                  }`}
+                                    }`}
                                 >
                                   {r}
                                 </button>
@@ -1161,22 +1200,20 @@ export default function ClientWorkspacePage() {
                                 return (
                                   <div key={stepLabel} className="space-y-1 text-center">
                                     <div
-                                      className={`h-1.5 rounded-full transition ${
-                                        isCurrent
+                                      className={`h-1.5 rounded-full transition ${isCurrent
                                           ? "bg-[#FF6700]"
                                           : done
-                                          ? "bg-[#7F48ED]"
-                                          : "bg-zinc-200"
-                                      }`}
+                                            ? "bg-[#7F48ED]"
+                                            : "bg-zinc-200"
+                                        }`}
                                     />
                                     <div
-                                      className={`text-[9px] font-bold truncate ${
-                                        isCurrent
+                                      className={`text-[9px] font-bold truncate ${isCurrent
                                           ? "text-[#FF6700]"
                                           : done
-                                          ? "text-[#7F48ED]"
-                                          : "text-zinc-400"
-                                      }`}
+                                            ? "text-[#7F48ED]"
+                                            : "text-zinc-400"
+                                        }`}
                                     >
                                       {stepLabel}
                                     </div>
@@ -1199,29 +1236,26 @@ export default function ClientWorkspacePage() {
                               </div>
                               <div className="flex flex-wrap gap-1.5 pt-1">
                                 <span
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                    job.complianceChecks?.creatorVerification
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${job.complianceChecks?.creatorVerification
                                       ? "bg-purple-100 text-[#7F48ED]"
                                       : "bg-orange-100 text-[#FF6700]"
-                                  }`}
+                                    }`}
                                 >
                                   Creator Hook {job.complianceChecks?.creatorVerification ? "OK" : "Pending"}
                                 </span>
                                 <span
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                    job.complianceChecks?.scriptClaims
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${job.complianceChecks?.scriptClaims
                                       ? "bg-purple-100 text-[#7F48ED]"
                                       : "bg-red-100 text-red-700"
-                                  }`}
+                                    }`}
                                 >
                                   Claims {job.complianceChecks?.scriptClaims ? "OK" : "Flagged"}
                                 </span>
                                 <span
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                    job.complianceChecks?.creativeDirectorSignOff
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${job.complianceChecks?.creativeDirectorSignOff
                                       ? "bg-purple-100 text-[#7F48ED]"
                                       : "bg-orange-100 text-[#FF6700]"
-                                  }`}
+                                    }`}
                                 >
                                   CD Sign-Off {job.complianceChecks?.creativeDirectorSignOff ? "OK" : "Needed"}
                                 </span>
@@ -1426,14 +1460,24 @@ export default function ClientWorkspacePage() {
                       className="w-full border border-zinc-200 focus:border-[#7F48ED] rounded-xl px-3 py-2 bg-zinc-50 focus:outline-none"
                     />
                   </div>
-                  <div className="lg:col-span-3">
+                  <div className="lg:col-span-3 flex items-center gap-2">
                     <button
                       type="submit"
                       disabled={isCreatingLink || !newLinkAdId}
-                      className="w-full py-2 px-4 rounded-xl bg-[#FF6700] hover:bg-[#E55C00] text-white font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs"
+                      className="flex-1 py-2 px-3 rounded-xl bg-[#FF6700] hover:bg-[#E55C00] text-white font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs whitespace-nowrap"
                     >
                       <Link2 className="w-3.5 h-3.5" />
-                      <span>{isCreatingLink ? "Generating..." : "Create White-Label Link"}</span>
+                      <span>{isCreatingLink ? "Generating..." : "Single Ad Link"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCreatePortalLink}
+                      disabled={isCreatingPortalLink || adJobs.length === 0}
+                      className="py-2 px-3 rounded-xl bg-[#7F48ED] hover:bg-[#6D38D9] text-white font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs whitespace-nowrap"
+                      title="Generate one white-label link to review all ads for this client"
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>{isCreatingPortalLink ? "Creating..." : "All Ads Portal"}</span>
                     </button>
                   </div>
                 </form>
@@ -1452,17 +1496,15 @@ export default function ClientWorkspacePage() {
                         key={f.id}
                         type="button"
                         onClick={() => setLinkStatusFilter(f.id)}
-                        className={`px-3 py-1 rounded-xl font-bold border inline-flex items-center gap-1.5 cursor-pointer transition ${
-                          linkStatusFilter === f.id
+                        className={`px-3 py-1 rounded-xl font-bold border inline-flex items-center gap-1.5 cursor-pointer transition ${linkStatusFilter === f.id
                             ? "bg-[#7F48ED] text-white border-[#7F48ED]"
                             : "bg-zinc-50 text-zinc-600 border-zinc-200 hover:border-[#7F48ED]/50"
-                        }`}
+                          }`}
                       >
                         <span>{f.label}</span>
                         <span
-                          className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                            linkStatusFilter === f.id ? "bg-white text-[#7F48ED]" : "bg-zinc-200 text-zinc-700"
-                          }`}
+                          className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${linkStatusFilter === f.id ? "bg-white text-[#7F48ED]" : "bg-zinc-200 text-zinc-700"
+                            }`}
                         >
                           {f.count}
                         </span>
@@ -1502,11 +1544,10 @@ export default function ClientWorkspacePage() {
                     return (
                       <div
                         key={link.id}
-                        className={`bg-white rounded-2xl border transition p-4 space-y-3 text-xs ${
-                          isRevoked
+                        className={`bg-white rounded-2xl border transition p-4 space-y-3 text-xs ${isRevoked
                             ? "border-red-200/80 opacity-80"
                             : "border-zinc-200 hover:border-[#7F48ED] hover:shadow-md"
-                        }`}
+                          }`}
                       >
                         <div className="flex items-start gap-3">
                           <img
@@ -1520,11 +1561,10 @@ export default function ClientWorkspacePage() {
                                 {link.label || link.adId}
                               </span>
                               <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${
-                                  isRevoked
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${isRevoked
                                     ? "bg-red-50 text-red-600 border border-red-200"
                                     : "bg-[#7F48ED] text-white"
-                                }`}
+                                  }`}
                               >
                                 {isRevoked ? "Revoked" : "Active Link"}
                               </span>
@@ -1545,9 +1585,8 @@ export default function ClientWorkspacePage() {
                             {/* Click-to-copy Share URL pill */}
                             <div
                               onClick={() => !isRevoked && copyShareLink(link)}
-                              className={`mt-1 px-2.5 py-1.5 rounded-lg bg-purple-50/70 border border-purple-100 font-mono text-[10px] text-[#7F48ED] truncate ${
-                                !isRevoked ? "cursor-pointer hover:bg-purple-100/70" : ""
-                              }`}
+                              className={`mt-1 px-2.5 py-1.5 rounded-lg bg-purple-50/70 border border-purple-100 font-mono text-[10px] text-[#7F48ED] truncate ${!isRevoked ? "cursor-pointer hover:bg-purple-100/70" : ""
+                                }`}
                               title={isRevoked ? "Link revoked" : "Click to copy share URL"}
                             >
                               {shareUrl}
@@ -1605,11 +1644,10 @@ export default function ClientWorkspacePage() {
                               <button
                                 type="button"
                                 onClick={() => copyShareLink(link)}
-                                className={`px-3 py-1.5 rounded-lg font-bold inline-flex items-center gap-1 cursor-pointer transition ${
-                                  isCopied
+                                className={`px-3 py-1.5 rounded-lg font-bold inline-flex items-center gap-1 cursor-pointer transition ${isCopied
                                     ? "bg-[#7F48ED] text-white"
                                     : "bg-purple-50 text-[#7F48ED] border border-[#7F48ED]/30 hover:bg-[#7F48ED] hover:text-white"
-                                }`}
+                                  }`}
                               >
                                 <Copy className="w-3 h-3" />
                                 <span>{isCopied ? "Copied" : "Copy Link"}</span>

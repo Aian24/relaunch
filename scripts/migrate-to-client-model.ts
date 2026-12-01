@@ -18,60 +18,12 @@ import {
   upsertApprovedDeliverable,
   upsertClientMediaAsset,
 } from "../src/lib/clientStore";
-import { getAllAdJobs, saveAdJob, type AdJob } from "../src/lib/adJob";
+import {
+  getAllAdJobsFromFile,
+  saveAdJobToFile,
+  upsertAdJobToPostgres,
+} from "../src/lib/adJob";
 import type { ClientRecord } from "../src/types/client";
-
-async function syncAdJobToPostgres(job: AdJob): Promise<void> {
-  await pgQuery(
-    `INSERT INTO ad_jobs (
-      id, client_id, is_sample, brand_id, brand_name, creative_angle, hook_type, hook_text,
-      creator_json, client_footage_url, ai_scene_json, scene_clips_json, script_json,
-      variants_json, compliance_checks_json, ad_kit_draft_json, is_real_footage_dominant,
-      has_synthetic_scenes, status, review_log_json, delivery_json, delivered_at, deleted_at,
-      created_at, updated_at
-    ) VALUES (
-      $1, $2, $3, $4, $5, $6, $7, $8,
-      $9, $10, $11, $12, $13,
-      $14, $15, $16, $17,
-      $18, $19, $20, $21, $22, $23,
-      $24, $25
-    )
-    ON CONFLICT (id) DO UPDATE SET
-      client_id = COALESCE(EXCLUDED.client_id, ad_jobs.client_id),
-      is_sample = EXCLUDED.is_sample,
-      status = EXCLUDED.status,
-      review_log_json = COALESCE(EXCLUDED.review_log_json, ad_jobs.review_log_json),
-      delivery_json = COALESCE(EXCLUDED.delivery_json, ad_jobs.delivery_json),
-      updated_at = EXCLUDED.updated_at`,
-    [
-      job.id,
-      job.clientId || null,
-      Boolean(job.isSample),
-      job.brandId,
-      job.brandName,
-      job.creativeAngle,
-      job.hookType,
-      job.hookText,
-      JSON.stringify(job.creator || {}),
-      job.clientFootageUrl || "",
-      JSON.stringify(job.aiScene || {}),
-      JSON.stringify(job.sceneClips || {}),
-      JSON.stringify(job.script || {}),
-      JSON.stringify(job.variants || {}),
-      JSON.stringify(job.complianceChecks || {}),
-      job.adKitDraft ? JSON.stringify(job.adKitDraft) : null,
-      job.isRealFootageDominant ?? true,
-      job.hasSyntheticScenes ?? false,
-      job.status,
-      job.reviewLog ? JSON.stringify(job.reviewLog) : null,
-      job.delivery ? JSON.stringify(job.delivery) : null,
-      job.deliveredAt || job.delivery?.deliveredAt || null,
-      job.deletedAt || null,
-      job.createdAt || new Date().toISOString(),
-      job.updatedAt || new Date().toISOString(),
-    ]
-  );
-}
 
 function loadDatabaseUrl(): { source: string; target: string } {
   const cliArg = process.argv.slice(2).find((arg) => arg.startsWith("--db=") || /^postgres(ql)?:\/\//i.test(arg));
@@ -247,7 +199,7 @@ async function run() {
 
   // 3. Backfill ad-jobs.json with clientId & isSample (and sync to Postgres if running)
   const validClientIds = new Set(allClients.map((c) => c.id));
-  const jobs = getAllAdJobs(true);
+  const jobs = getAllAdJobsFromFile(true);
   let backfilledJobs = 0;
   let orphanJobs = 0;
 
@@ -267,7 +219,7 @@ async function run() {
       if (owner) {
         job.clientId = owner.id;
         job.isSample = owner.isSample;
-        saveAdJob(job);
+        saveAdJobToFile(job);
         backfilledJobs++;
       } else {
         job.clientId = undefined;
@@ -276,7 +228,7 @@ async function run() {
     }
 
     if (pgUp) {
-      await syncAdJobToPostgres(job);
+      await upsertAdJobToPostgres(job);
     }
 
     if (job.status === "approved" && job.clientId && !job.isSample) {

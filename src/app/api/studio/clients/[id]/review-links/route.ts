@@ -1,12 +1,16 @@
 import { NextResponse } from "next/server";
-import { requireStudioAdmin, signClientShareToken } from "@/lib/studioAuth";
+import {
+  requireStudioAdmin,
+  signClientPortalToken,
+  signClientShareToken,
+} from "@/lib/studioAuth";
 import {
   createReviewLinkRecord,
   getClientById,
   listReviewLinks,
   revokeReviewLinkRecord,
 } from "@/lib/clientStore";
-import { getAdJobById } from "@/lib/adJob";
+import { getAdJobById, getAllAdJobs } from "@/lib/adJob";
 
 export const dynamic = "force-dynamic";
 
@@ -40,14 +44,35 @@ export async function POST(
     }
 
     const body = await request.json().catch(() => ({}));
-    const adId = String(body.adId || "").trim();
+    const scope = body.scope === "client_portal" ? "client_portal" : "single";
+    let adId = String(body.adId || "").trim();
     const label = String(body.label || "").trim();
+
+    if (scope === "client_portal") {
+      const clientJobs = (await getAllAdJobs(false)).filter((j) => j.clientId === client.id);
+      if (!adId) adId = clientJobs[0]?.id || "";
+      if (!adId) {
+        return NextResponse.json(
+          { ok: false, error: "Generate at least one ad for this client before creating a portal link" },
+          { status: 400 }
+        );
+      }
+      const shareToken = await signClientPortalToken(client.id);
+      const link = await createReviewLinkRecord({
+        clientId: client.id,
+        adId,
+        label: label || `${client.name} — All Ads Review Portal`,
+        shareToken,
+        createdBy: auth.session.sub,
+      });
+      return NextResponse.json({ ok: true, link, scope: "client_portal" }, { status: 201 });
+    }
 
     if (!adId) {
       return NextResponse.json({ ok: false, error: "adId is required" }, { status: 400 });
     }
 
-    const job = getAdJobById(adId);
+    const job = await getAdJobById(adId);
     if (!job) {
       return NextResponse.json({ ok: false, error: "Ad job not found" }, { status: 404 });
     }
@@ -61,7 +86,7 @@ export async function POST(
       createdBy: auth.session.sub,
     });
 
-    return NextResponse.json({ ok: true, link }, { status: 201 });
+    return NextResponse.json({ ok: true, link, scope: "single" }, { status: 201 });
   } catch (err: any) {
     console.error("[POST /api/studio/clients/[id]/review-links]", err);
     return NextResponse.json(

@@ -4,7 +4,12 @@ import path from "path";
 import { getAdJobById } from "@/lib/adJob";
 import { buildZipArchive, ZipFileInput } from "@/lib/zipBuilder";
 import { generateMetaCampaignCsv, generateTikTokAdKitText } from "@/lib/googleDrive";
-import { requireStudioAdmin, verifyClientShareToken } from "@/lib/studioAuth";
+import {
+  requireStudioAdmin,
+  verifyClientPortalToken,
+  verifyClientShareToken,
+} from "@/lib/studioAuth";
+import { isShareTokenRevoked } from "@/lib/clientStore";
 
 export const dynamic = "force-dynamic";
 
@@ -13,20 +18,25 @@ export async function GET(
   { params }: { params: { jobId: string } }
 ) {
   const { jobId } = params;
+  if (!jobId) {
+    return NextResponse.json({ error: "Job ID required" }, { status: 400 });
+  }
+
+  const job = await getAdJobById(jobId);
+
   const auth = await requireStudioAdmin(request);
   if (!auth.ok) {
     const shareToken =
       new URL(request.url).searchParams.get("shareToken") ||
       request.headers.get("x-studio-share-token");
-    const validShare = await verifyClientShareToken(jobId, shareToken);
-    if (!validShare) return auth.response;
+    const validSingle = await verifyClientShareToken(jobId, shareToken);
+    const validPortal = job?.clientId ? await verifyClientPortalToken(job.clientId, shareToken) : false;
+    const revoked = shareToken
+      ? await isShareTokenRevoked(validPortal && job?.clientId ? job.clientId : jobId, shareToken)
+      : false;
+    if ((!validSingle && !validPortal) || revoked) return auth.response;
   }
 
-  if (!jobId) {
-    return NextResponse.json({ error: "Job ID required" }, { status: 400 });
-  }
-
-  const job = getAdJobById(jobId);
   if (job && job.status !== "approved") {
     return NextResponse.json(
       {

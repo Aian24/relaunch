@@ -118,6 +118,7 @@ export interface AdJob {
 
 import fs from "fs";
 import path from "path";
+import { isPostgresAvailable, pgQuery } from "@/lib/studioDb";
 
 const JOBS_FILE = path.resolve(process.cwd(), "public/storage/ad-jobs.json");
 
@@ -148,45 +149,204 @@ function saveJobsToFile(store: Map<string, AdJob>): void {
   }
 }
 
-export function getAllAdJobs(includeDeleted = false): AdJob[] {
+export function getAllAdJobsFromFile(includeDeleted = false): AdJob[] {
   const store = loadJobsFromFile();
   const all = Array.from(store.values());
-  if (includeDeleted) return all;
-  return all.filter((job) => job.status !== 'deleted');
+  return includeDeleted ? all : all.filter((job) => job.status !== "deleted");
 }
 
-export function getDeletedAdJobs(): AdJob[] {
+export function saveAdJobToFile(job: AdJob): AdJob {
   const store = loadJobsFromFile();
-  return Array.from(store.values())
-    .filter((job) => job.status === 'deleted')
-    .sort((a, b) => new Date(b.deletedAt || b.updatedAt).getTime() - new Date(a.deletedAt || a.updatedAt).getTime());
-}
-
-export function getAdJobById(id: string): AdJob | null {
-  const store = loadJobsFromFile();
-  return store.get(id) || null;
-}
-
-export function saveAdJob(job: AdJob): AdJob {
-  const store = loadJobsFromFile();
-  job.updatedAt = new Date().toISOString();
+  job.updatedAt = job.updatedAt || new Date().toISOString();
   store.set(job.id, job);
   saveJobsToFile(store);
   return job;
 }
 
-export function clearAllAdJobs(): void {
-  softDeleteAllAdJobs();
+function parseJsonCol<T>(val: any, fallback: T): T {
+  if (val === null || val === undefined) return fallback;
+  if (typeof val === "string") {
+    try {
+      return JSON.parse(val) as T;
+    } catch {
+      return fallback;
+    }
+  }
+  return val as T;
 }
 
-export function softDeleteAdJobs(ids: string[]): boolean {
+function toIsoString(val: any): string {
+  if (!val) return new Date().toISOString();
+  return new Date(val).toISOString();
+}
+
+function mapPgAdJobRow(row: any): AdJob {
+  return {
+    id: row.id,
+    clientId: row.client_id || undefined,
+    isSample: Boolean(row.is_sample),
+    brandId: row.brand_id,
+    brandName: row.brand_name,
+    creativeAngle: row.creative_angle,
+    hookType: (row.hook_type || "problem") as AdJob["hookType"],
+    hookText: row.hook_text || "",
+    creator: parseJsonCol(row.creator_json, { id: "", name: "", hookClipUrl: "" }),
+    clientFootageUrl: row.client_footage_url || "",
+    sceneClips: parseJsonCol(row.scene_clips_json, undefined),
+    aiScene: parseJsonCol(row.ai_scene_json, { prompt: "", model: "grok-1.5", durationSeconds: 7 }),
+    script: parseJsonCol(row.script_json, { body: "", ctaText: "", voiceId: "" }),
+    variants: parseJsonCol(row.variants_json, {}),
+    complianceChecks: parseJsonCol(row.compliance_checks_json, {
+      creatorVerification: false,
+      scriptClaims: false,
+      clientFootagePresent: false,
+      disclosureState: false,
+    }),
+    adKitDraft: parseJsonCol(row.ad_kit_draft_json, undefined),
+    isRealFootageDominant: row.is_real_footage_dominant ?? true,
+    hasSyntheticScenes: row.has_synthetic_scenes ?? false,
+    status: (row.status || "needs_review") as AdJobStatus,
+    reviewLog: parseJsonCol(row.review_log_json, undefined),
+    delivery: parseJsonCol(row.delivery_json, undefined),
+    deliveredAt: row.delivered_at ? toIsoString(row.delivered_at) : undefined,
+    deletedAt: row.deleted_at ? toIsoString(row.deleted_at) : undefined,
+    createdAt: toIsoString(row.created_at),
+    updatedAt: toIsoString(row.updated_at),
+  };
+}
+
+/**
+ * Shared idempotent PostgreSQL upsert for a single AdJob.
+ * Used by both runtime APIs and the migration script.
+ */
+export async function upsertAdJobToPostgres(job: AdJob): Promise<void> {
+  await pgQuery(
+    `INSERT INTO ad_jobs (
+      id, client_id, is_sample, brand_id, brand_name, creative_angle, hook_type, hook_text,
+      creator_json, client_footage_url, ai_scene_json, scene_clips_json, script_json,
+      variants_json, compliance_checks_json, ad_kit_draft_json, is_real_footage_dominant,
+      has_synthetic_scenes, status, review_log_json, delivery_json, delivered_at, deleted_at,
+      created_at, updated_at
+    ) VALUES (
+      $1, $2, $3, $4, $5, $6, $7, $8,
+      $9, $10, $11, $12, $13,
+      $14, $15, $16, $17,
+      $18, $19, $20, $21, $22, $23,
+      $24, $25
+    )
+    ON CONFLICT (id) DO UPDATE SET
+      client_id = COALESCE(EXCLUDED.client_id, ad_jobs.client_id),
+      is_sample = EXCLUDED.is_sample,
+      creative_angle = EXCLUDED.creative_angle,
+      hook_type = EXCLUDED.hook_type,
+      hook_text = EXCLUDED.hook_text,
+      creator_json = EXCLUDED.creator_json,
+      client_footage_url = EXCLUDED.client_footage_url,
+      ai_scene_json = EXCLUDED.ai_scene_json,
+      scene_clips_json = COALESCE(EXCLUDED.scene_clips_json, ad_jobs.scene_clips_json),
+      script_json = EXCLUDED.script_json,
+      variants_json = EXCLUDED.variants_json,
+      compliance_checks_json = EXCLUDED.compliance_checks_json,
+      ad_kit_draft_json = COALESCE(EXCLUDED.ad_kit_draft_json, ad_jobs.ad_kit_draft_json),
+      is_real_footage_dominant = EXCLUDED.is_real_footage_dominant,
+      has_synthetic_scenes = EXCLUDED.has_synthetic_scenes,
+      status = EXCLUDED.status,
+      review_log_json = COALESCE(EXCLUDED.review_log_json, ad_jobs.review_log_json),
+      delivery_json = COALESCE(EXCLUDED.delivery_json, ad_jobs.delivery_json),
+      delivered_at = COALESCE(EXCLUDED.delivered_at, ad_jobs.delivered_at),
+      deleted_at = EXCLUDED.deleted_at,
+      updated_at = EXCLUDED.updated_at`,
+    [
+      job.id,
+      job.clientId || null,
+      Boolean(job.isSample),
+      job.brandId,
+      job.brandName,
+      job.creativeAngle,
+      job.hookType,
+      job.hookText,
+      JSON.stringify(job.creator || {}),
+      job.clientFootageUrl || "",
+      JSON.stringify(job.aiScene || {}),
+      JSON.stringify(job.sceneClips || {}),
+      JSON.stringify(job.script || {}),
+      JSON.stringify(job.variants || {}),
+      JSON.stringify(job.complianceChecks || {}),
+      job.adKitDraft ? JSON.stringify(job.adKitDraft) : null,
+      job.isRealFootageDominant ?? true,
+      job.hasSyntheticScenes ?? false,
+      job.status,
+      job.reviewLog ? JSON.stringify(job.reviewLog) : null,
+      job.delivery ? JSON.stringify(job.delivery) : null,
+      job.deliveredAt || job.delivery?.deliveredAt || null,
+      job.deletedAt || null,
+      job.createdAt || new Date().toISOString(),
+      job.updatedAt || new Date().toISOString(),
+    ]
+  );
+
+  if (job.clientId) {
+    await pgQuery(
+      "UPDATE clients SET last_activity_at = GREATEST(COALESCE(last_activity_at, NOW()), $2::timestamptz) WHERE id = $1",
+      [job.clientId, job.updatedAt || new Date().toISOString()]
+    ).catch(() => { });
+  }
+}
+
+export async function getAllAdJobs(includeDeleted = false): Promise<AdJob[]> {
+  if (await isPostgresAvailable()) {
+    const rows = await pgQuery(
+      `SELECT * FROM ad_jobs ${includeDeleted ? "" : "WHERE status <> 'deleted'"} ORDER BY created_at DESC`
+    );
+    return rows.map(mapPgAdJobRow);
+  }
+  return getAllAdJobsFromFile(includeDeleted);
+}
+
+export async function getDeletedAdJobs(): Promise<AdJob[]> {
+  if (await isPostgresAvailable()) {
+    const rows = await pgQuery(
+      `SELECT * FROM ad_jobs WHERE status = 'deleted' ORDER BY COALESCE(deleted_at, updated_at) DESC`
+    );
+    return rows.map(mapPgAdJobRow);
+  }
+  const store = loadJobsFromFile();
+  return Array.from(store.values())
+    .filter((job) => job.status === "deleted")
+    .sort((a, b) => new Date(b.deletedAt || b.updatedAt).getTime() - new Date(a.deletedAt || a.updatedAt).getTime());
+}
+
+export async function getAdJobById(id: string): Promise<AdJob | null> {
+  if (await isPostgresAvailable()) {
+    const rows = await pgQuery("SELECT * FROM ad_jobs WHERE id = $1 LIMIT 1", [id]);
+    return rows[0] ? mapPgAdJobRow(rows[0]) : null;
+  }
+  const store = loadJobsFromFile();
+  return store.get(id) || null;
+}
+
+export async function saveAdJob(job: AdJob): Promise<AdJob> {
+  job.updatedAt = new Date().toISOString();
+  saveAdJobToFile(job);
+  if (await isPostgresAvailable()) {
+    await upsertAdJobToPostgres(job);
+  }
+  return job;
+}
+
+export async function clearAllAdJobs(): Promise<void> {
+  await softDeleteAllAdJobs();
+}
+
+export async function softDeleteAdJobs(ids: string[]): Promise<boolean> {
+  if (ids.length === 0) return false;
   const store = loadJobsFromFile();
   let changed = false;
   const now = new Date().toISOString();
   for (const id of ids) {
     const job = store.get(id);
-    if (job && job.status !== 'deleted') {
-      job.status = 'deleted';
+    if (job && job.status !== "deleted") {
+      job.status = "deleted";
       job.deletedAt = now;
       job.updatedAt = now;
       store.set(id, job);
@@ -194,20 +354,31 @@ export function softDeleteAdJobs(ids: string[]): boolean {
     }
   }
   if (changed) saveJobsToFile(store);
+
+  if (await isPostgresAvailable()) {
+    const updated = await pgQuery<{ id: string }>(
+      `UPDATE ad_jobs
+       SET status = 'deleted', deleted_at = $2::timestamptz, updated_at = $2::timestamptz
+       WHERE id = ANY($1::text[]) AND status <> 'deleted'
+       RETURNING id`,
+      [ids, now]
+    );
+    if (updated.length > 0) changed = true;
+  }
   return changed;
 }
 
-export function softDeleteAdJob(id: string): boolean {
+export async function softDeleteAdJob(id: string): Promise<boolean> {
   return softDeleteAdJobs([id]);
 }
 
-export function softDeleteAllAdJobs(): boolean {
+export async function softDeleteAllAdJobs(): Promise<boolean> {
   const store = loadJobsFromFile();
   let changed = false;
   const now = new Date().toISOString();
   for (const [id, job] of Array.from(store.entries())) {
-    if (job.status !== 'deleted') {
-      job.status = 'deleted';
+    if (job.status !== "deleted") {
+      job.status = "deleted";
       job.deletedAt = now;
       job.updatedAt = now;
       store.set(id, job);
@@ -215,17 +386,29 @@ export function softDeleteAllAdJobs(): boolean {
     }
   }
   if (changed) saveJobsToFile(store);
+
+  if (await isPostgresAvailable()) {
+    const updated = await pgQuery<{ id: string }>(
+      `UPDATE ad_jobs
+       SET status = 'deleted', deleted_at = $1::timestamptz, updated_at = $1::timestamptz
+       WHERE status <> 'deleted'
+       RETURNING id`,
+      [now]
+    );
+    if (updated.length > 0) changed = true;
+  }
   return changed;
 }
 
-export function restoreAdJobs(ids: string[]): boolean {
+export async function restoreAdJobs(ids: string[]): Promise<boolean> {
+  if (ids.length === 0) return false;
   const store = loadJobsFromFile();
   let changed = false;
   const now = new Date().toISOString();
   for (const id of ids) {
     const job = store.get(id);
-    if (job && job.status === 'deleted') {
-      job.status = 'needs_review';
+    if (job && job.status === "deleted") {
+      job.status = "needs_review";
       delete job.deletedAt;
       job.updatedAt = now;
       store.set(id, job);
@@ -233,16 +416,27 @@ export function restoreAdJobs(ids: string[]): boolean {
     }
   }
   if (changed) saveJobsToFile(store);
+
+  if (await isPostgresAvailable()) {
+    const updated = await pgQuery<{ id: string }>(
+      `UPDATE ad_jobs
+       SET status = 'needs_review', deleted_at = NULL, updated_at = $2::timestamptz
+       WHERE id = ANY($1::text[]) AND status = 'deleted'
+       RETURNING id`,
+      [ids, now]
+    );
+    if (updated.length > 0) changed = true;
+  }
   return changed;
 }
 
-export function restoreAllAdJobs(): boolean {
+export async function restoreAllAdJobs(): Promise<boolean> {
   const store = loadJobsFromFile();
   let changed = false;
   const now = new Date().toISOString();
   for (const [id, job] of Array.from(store.entries())) {
-    if (job.status === 'deleted') {
-      job.status = 'needs_review';
+    if (job.status === "deleted") {
+      job.status = "needs_review";
       delete job.deletedAt;
       job.updatedAt = now;
       store.set(id, job);
@@ -250,36 +444,63 @@ export function restoreAllAdJobs(): boolean {
     }
   }
   if (changed) saveJobsToFile(store);
+
+  if (await isPostgresAvailable()) {
+    const updated = await pgQuery<{ id: string }>(
+      `UPDATE ad_jobs
+       SET status = 'needs_review', deleted_at = NULL, updated_at = $1::timestamptz
+       WHERE status = 'deleted'
+       RETURNING id`,
+      [now]
+    );
+    if (updated.length > 0) changed = true;
+  }
   return changed;
 }
 
-export function permanentlyDeleteAdJobs(ids: string[]): boolean {
+export async function permanentlyDeleteAdJobs(ids: string[]): Promise<boolean> {
+  if (ids.length === 0) return false;
   const store = loadJobsFromFile();
   let changed = false;
   for (const id of ids) {
     if (store.delete(id)) changed = true;
   }
   if (changed) saveJobsToFile(store);
+
+  if (await isPostgresAvailable()) {
+    const deleted = await pgQuery<{ id: string }>(
+      `DELETE FROM ad_jobs WHERE id = ANY($1::text[]) RETURNING id`,
+      [ids]
+    );
+    if (deleted.length > 0) changed = true;
+  }
   return changed;
 }
 
-export function clearAllDeletedAdJobs(): boolean {
+export async function clearAllDeletedAdJobs(): Promise<boolean> {
   const store = loadJobsFromFile();
   let changed = false;
   for (const [id, job] of Array.from(store.entries())) {
-    if (job.status === 'deleted') {
+    if (job.status === "deleted") {
       store.delete(id);
       changed = true;
     }
   }
   if (changed) saveJobsToFile(store);
+
+  if (await isPostgresAvailable()) {
+    const deleted = await pgQuery<{ id: string }>(
+      `DELETE FROM ad_jobs WHERE status = 'deleted' RETURNING id`
+    );
+    if (deleted.length > 0) changed = true;
+  }
   return changed;
 }
 
-export function deleteAdJobs(ids: string[]): boolean {
+export async function deleteAdJobs(ids: string[]): Promise<boolean> {
   return softDeleteAdJobs(ids);
 }
 
-export function deleteAdJob(id: string): boolean {
+export async function deleteAdJob(id: string): Promise<boolean> {
   return softDeleteAdJobs([id]);
 }

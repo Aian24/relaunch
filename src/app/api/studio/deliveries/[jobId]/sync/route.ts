@@ -17,7 +17,7 @@ export async function POST(
     return NextResponse.json({ error: "Job ID required" }, { status: 400 });
   }
 
-  const job = getAdJobById(jobId);
+  const job = await getAdJobById(jobId);
   if (!job) {
     return NextResponse.json({ error: "Deliverable job not found" }, { status: 404 });
   }
@@ -61,7 +61,7 @@ export async function POST(
         v4x5: result.files.v4x5 || `drive-${job.id}-4x5.mp4`,
       },
     };
-    saveAdJob(job);
+    await saveAdJob(job);
 
     return NextResponse.json({
       ok: true,
